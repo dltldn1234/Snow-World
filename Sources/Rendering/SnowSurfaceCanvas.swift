@@ -110,9 +110,12 @@ struct SnowSurfaceCanvas: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 3)
-                    .onChanged { value in brushPoint = value.location }
+                    .onChanged { value in
+                        brushPoint = value.location
+                        clearSnow(around: value.location, size: geometry.size, persist: false)
+                    }
                     .onEnded { value in
-                        clearSnow(around: value.location, size: geometry.size)
+                        clearSnow(around: value.location, size: geometry.size, persist: true)
                         brushPoint = nil
                     }
             )
@@ -124,7 +127,7 @@ struct SnowSurfaceCanvas: View {
         .accessibilityHidden(true)
     }
 
-    private func clearSnow(around point: CGPoint, size: CGSize) {
+    private func clearSnow(around point: CGPoint, size: CGSize, persist: Bool) {
         for (ledgeIndex, ledge) in ledges.enumerated() {
             let start = CGPoint(x: ledge.start.x * size.width, y: ledge.start.y * size.height)
             let end = CGPoint(x: ledge.end.x * size.width, y: ledge.end.y * size.height)
@@ -140,6 +143,6 @@ struct SnowSurfaceCanvas: View {
                 }
             }
         }
-        UserDefaults.standard.set(Array(clearedCells), forKey: "snow.clearedCells")
+        if persist { UserDefaults.standard.set(Array(clearedCells), forKey: "snow.clearedCells") }
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DesktopPreviewView: View {
     @ObservedObject var settings: SnowSettings
+    @ObservedObject var overlayController: DesktopOverlayController
 
     var body: some View {
         GeometryReader { geometry in
@@ -40,6 +41,9 @@ struct DesktopPreviewView: View {
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
+        .onAppear { overlayController.start(settings: settings) }
+        .onChange(of: settings.desktopOverlayEnabled) { _ in overlayController.refresh() }
+        .onChange(of: settings.desktopInteractionModeEnabled) { _ in overlayController.refresh() }
     }
 
     private var header: some View {
@@ -143,6 +147,50 @@ struct DesktopPreviewView: View {
             }
             .toggleStyle(.switch)
             .controlSize(.mini)
+
+            Toggle(isOn: $settings.desktopOverlayEnabled) {
+                Label("실제 데스크탑에 표시", systemImage: "macwindow")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            Button {
+                overlayController.applyWinterWallpaper()
+            } label: {
+                Label("4K 배경화면으로 적용", systemImage: "photo.badge.arrow.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.cyan.opacity(0.95))
+
+            if let wallpaperStatus = overlayController.wallpaperStatus {
+                Text(wallpaperStatus)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+
+            if settings.desktopOverlayEnabled {
+                Toggle(isOn: $settings.desktopInteractionModeEnabled) {
+                    Label("마우스로 눈 만지기", systemImage: "hand.draw")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+
+                Text(overlayController.accessibilityPermissionGranted
+                     ? "화면 표면 \(overlayController.surfaceCount)개 추적 중"
+                     : "창/폴더 인식을 위해 접근성 권한이 필요해요")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.68))
+
+                Button("접근성 권한 요청") { overlayController.requestAccessibilityPermission() }
+                    .font(.system(size: 10, weight: .semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.cyan.opacity(0.95))
+            }
         }
         .padding(17)
         .frame(width: 250)
