@@ -24,8 +24,8 @@ struct DesktopPreviewView: View {
                 )
 
                 SnowSurfaceCanvas(isEnabled: settings.accumulatesSnow, intensity: settings.intensity)
-                    .allowsHitTesting(true)
-
+                SnowballPlayground()
+                SantaSleighView(isEnabled: settings.santaEventEnabled)
                 SnowfallCanvas(isActive: settings.isSnowing, intensity: settings.intensity)
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -79,8 +79,8 @@ struct DesktopPreviewView: View {
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(.white.opacity(0.72))
-                Text("Snow is settling in.")
-                    .font(.system(size: 14, weight: .medium, design: .serif))
+                Text("눈을 쓸고, 세 눈덩이를 모아 눈사람을 만들어 보세요.")
+                    .font(.system(size: 13, weight: .medium, design: .serif))
                     .foregroundStyle(.white)
             }
 
@@ -96,7 +96,7 @@ struct DesktopPreviewView: View {
                 Image(systemName: "snowflake")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.cyan.opacity(0.9))
-                Text("Snow controls")
+                Text("눈 내리는 겨울")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -115,7 +115,7 @@ struct DesktopPreviewView: View {
 
             VStack(spacing: 8) {
                 HStack {
-                    Text("Snowfall")
+                    Text("눈 내리는 양")
                     Spacer()
                     Text(intensityLabel)
                         .monospacedDigit()
@@ -129,7 +129,15 @@ struct DesktopPreviewView: View {
             }
 
             Toggle(isOn: $settings.accumulatesSnow) {
-                Label("Snow buildup", systemImage: "cloud.snow")
+                Label("눈 쌓이기", systemImage: "cloud.snow")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            Toggle(isOn: $settings.santaEventEnabled) {
+                Label("산타 썰매 이벤트", systemImage: "sparkles")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.88))
             }

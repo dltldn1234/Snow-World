@@ -17,15 +17,21 @@ final class SnowSettings: ObservableObject {
         didSet { defaults.set(intensity, forKey: Key.intensity) }
     }
 
+    @Published var santaEventEnabled: Bool {
+        didSet { defaults.set(santaEventEnabled, forKey: Key.santaEventEnabled) }
+    }
+
     init() {
         isSnowing = defaults.object(forKey: Key.isSnowing) as? Bool ?? true
         accumulatesSnow = defaults.object(forKey: Key.accumulatesSnow) as? Bool ?? true
         intensity = defaults.object(forKey: Key.intensity) as? Double ?? 0.72
+        santaEventEnabled = defaults.object(forKey: Key.santaEventEnabled) as? Bool ?? true
     }
 
     private enum Key {
         static let isSnowing = "snow.isSnowing"
         static let accumulatesSnow = "snow.accumulatesSnow"
         static let intensity = "snow.intensity"
+        static let santaEventEnabled = "snow.santaEventEnabled"
     }
 }

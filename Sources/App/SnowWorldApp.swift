@@ -24,6 +24,7 @@ struct SnowWorldApp: App {
 
             Toggle("눈 내리기", isOn: $settings.isSnowing)
             Toggle("바닥에 눈 쌓기", isOn: $settings.accumulatesSnow)
+            Toggle("산타 썰매 이벤트", isOn: $settings.santaEventEnabled)
 
             Divider()
 
