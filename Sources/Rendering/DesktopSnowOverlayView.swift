@@ -13,12 +13,14 @@ struct DesktopSnowOverlayView: View {
         GeometryReader { geometry in
             ZStack {
                 TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { timeline in
-                    Canvas { context, size in
+                    Canvas { context, _ in
                         let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
-                        let buildup = min(elapsed / 240, 1)
+                        let accumulationDuration = 360 - settings.intensity * 240
+                        let buildup = min(elapsed / accumulationDuration, 1)
                         let snow = Color(red: 0.94, green: 0.98, blue: 1)
                         let shade = Color(red: 0.69, green: 0.83, blue: 0.94)
 
+                        if settings.accumulatesSnow {
                         for surface in surfaceService.surfaces(on: screen) {
                             let x1 = surface.start.x - screen.frame.minX
                             let x2 = surface.end.x - screen.frame.minX
@@ -48,6 +50,7 @@ struct DesktopSnowOverlayView: View {
                                     context.fill(Path(ellipseIn: clump), with: .color(snow.opacity(max(0.15, 0.85 - fallTime * 0.12))))
                                 }
                             }
+                        }
                         }
                     }
                     .allowsHitTesting(false)
