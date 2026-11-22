@@ -2,7 +2,6 @@ import SwiftUI
 
 struct DesktopPreviewView: View {
     @ObservedObject var settings: SnowSettings
-    @State private var startedAt = Date()
 
     var body: some View {
         GeometryReader { geometry in
@@ -24,9 +23,8 @@ struct DesktopPreviewView: View {
                     endPoint: .bottom
                 )
 
-                if settings.accumulatesSnow {
-                    SnowDriftCanvas(intensity: settings.intensity, startedAt: startedAt)
-                }
+                SnowSurfaceCanvas(isEnabled: settings.accumulatesSnow, intensity: settings.intensity)
+                    .allowsHitTesting(true)
 
                 SnowfallCanvas(isActive: settings.isSnowing, intensity: settings.intensity)
 
@@ -82,7 +80,7 @@ struct DesktopPreviewView: View {
                     .tracking(2)
                     .foregroundStyle(.white.opacity(0.72))
                 Text("Snow is settling in.")
-                    .font(.system(size: 20, weight: .medium, design: .serif))
+                    .font(.system(size: 14, weight: .medium, design: .serif))
                     .foregroundStyle(.white)
             }
 
