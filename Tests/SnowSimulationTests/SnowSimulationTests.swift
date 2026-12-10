@@ -110,6 +110,7 @@ final class SnowSimulationTests: XCTestCase {
 
     func testHardShakingThrowsSnowOff() throws {
         let simulation = makeSimulation()
+        simulation.isMouseDown = true
         run(simulation, seconds: 90, surfaces: [surface()])
         let before = try XCTUnwrap(simulation.piles["window"]).volume
         swing(simulation, amplitude: 70, frequency: 3)
@@ -361,5 +362,24 @@ final class SnowSimulationTests: XCTestCase {
         XCTAssertTrue(simulation.cover(for: simulation.base(of: try XCTUnwrap(simulation.balls.first))).isEmpty)
         run(simulation, seconds: 2, surfaces: surfaces)
         XCTAssertFalse(simulation.cover(for: simulation.base(of: try XCTUnwrap(simulation.balls.first))).isEmpty)
+    }
+
+    func testSnowmanSlidesOutAndBackWithItsWindow() throws {
+        let simulation = simulationWithBalls([])
+        run(simulation, seconds: 0.1, surfaces: [surface(y: 300)] + dockAndGround)
+        simulation.snowmen = [Snowman(id: 1, position: CGPoint(x: 400, y: 300), radius: 24, support: "window")]
+        simulation.balls = [Snowball(id: 101, position: CGPoint(x: 500, y: 320), radius: 20, support: "window")]
+        // Slides off the left edge and returns, as when switching Spaces.
+        for step in Array(0...30) + Array((0...30).reversed()) {
+            let offset = CGFloat(step) * -40
+            var window = surface(x: (200 + offset)...(600 + offset), y: 300)
+            window.isAway = window.end.x <= 0
+            simulation.step(1.0 / 60, surfaces: [window] + dockAndGround)
+        }
+        let snowman = try XCTUnwrap(simulation.snowmen.first), ball = try XCTUnwrap(simulation.balls.first)
+        XCTAssertEqual(snowman.support, "window")
+        XCTAssertEqual(snowman.position.x, 400, accuracy: 1)
+        XCTAssertEqual(ball.support, "window")
+        XCTAssertEqual(ball.position.x, 500, accuracy: 1)
     }
 }

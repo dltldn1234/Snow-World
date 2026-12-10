@@ -7,6 +7,7 @@ final class SnowLayerView: NSView {
     /// Supplies the current surfaces each frame, in this view's coordinates.
     var surfaces: () -> [SnowSurface] = { [] }
     /// Lets the mouse roll snow, for a click-through overlay window.
+    var isInView: (() -> Bool)?
     var rollsSnow = false
 
     private final class PileLayer {
@@ -76,15 +77,23 @@ final class SnowLayerView: NSView {
     }
 
     @objc private func frameFired() {
-        // Not on screen includes a full-screen Space, which the overlay does not join: the snow waits there.
-        guard let window, window.isVisible, window.occlusionState.contains(.visible), bounds.width > 0 else {
+        guard let window, window.isVisible, bounds.width > 0,
+              isInView?() ?? window.occlusionState.contains(.visible) else {
+            // The snow waits behind a full-screen app.
             lastFrame = nil
+            if isInView != nil, layer?.isHidden == false {
+                layer?.isHidden = true
+                simulation.pointer = nil
+                window?.ignoresMouseEvents = true
+            }
             return
         }
+        if layer?.isHidden == true { layer?.isHidden = false }
         let now = CACurrentMediaTime()
         defer { lastFrame = now }
         guard let lastFrame else { return }
         simulation.size = bounds.size
+        simulation.isMouseDown = NSEvent.pressedMouseButtons & 1 != 0
         updatePointer()
         updateFrameRate()
         simulation.step(now - lastFrame, surfaces: surfaces())
@@ -363,12 +372,15 @@ struct SnowLayer: NSViewRepresentable {
     let simulation: SnowSimulation
     @ObservedObject var settings: SnowSettings
     let surfaces: () -> [SnowSurface]
+    /// Replaces the window's own visibility, which the system reports late when switching Spaces.
+    var isInView: (() -> Bool)?
     var rollsSnow = false
 
     func makeNSView(context: Context) -> SnowLayerView { SnowLayerView(simulation: simulation) }
 
     func updateNSView(_ view: SnowLayerView, context: Context) {
         view.surfaces = surfaces
+        view.isInView = isInView
         view.rollsSnow = rollsSnow
         simulation.isSnowing = settings.isSnowing
         simulation.intensity = CGFloat(settings.intensity)

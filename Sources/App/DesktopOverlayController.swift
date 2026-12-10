@@ -86,10 +86,9 @@ final class DesktopOverlayController: ObservableObject {
             }
             let panel = panels[id]?.panel ?? makePanel(for: screen, id: id, showsEvents: index == 0, settings: settings)
 
-            // A hidden panel stops its display link, which pauses the snow as well.
-            let shouldShow = !surfaceService.isFilledByFullScreenApp(screen)
-            if shouldShow, !panel.isVisible { panel.orderFrontRegardless() }
-            if !shouldShow, panel.isVisible { panel.orderOut(nil) }
+            // Never taken off screen: putting it back would lag behind the desktop sliding into view.
+            // The snow itself pauses while a full-screen app fills the display.
+            if !panel.isVisible { panel.orderFrontRegardless() }
         }
     }
 
@@ -110,8 +109,8 @@ final class DesktopOverlayController: ObservableObject {
         let service = surfaceService
         panel.contentView = NSHostingView(rootView: DesktopSnowOverlayView(
             screenSize: frame.size, showsEvents: showsEvents, settings: settings,
-            isInView: { [weak panel] in MainActor.assumeIsolated { panel?.occlusionState.contains(.visible) == true } },
-            surfaces: { MainActor.assumeIsolated { service.surfaces(on: frame) } }
+            isInView: { MainActor.assumeIsolated { service.isDesktopInView(on: frame) } },
+            surfaces: { [weak panel] in MainActor.assumeIsolated { service.surfaces(on: frame, overlay: panel?.windowNumber ?? 0) } }
         ))
         panel.setFrame(frame, display: false)
         panels[id] = (panel, frame)
