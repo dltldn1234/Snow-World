@@ -38,8 +38,7 @@ final class DesktopSurfaceService: ObservableObject {
     func refresh() {
         accessibilityPermissionGranted = AXIsProcessTrusted()
         let screenFrames = NSScreen.screens.map(\.frame)
-        let mainTop = NSScreen.screens.first(where: { $0 == NSScreen.main })?.frame.maxY ?? 0
-        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let mainTop = NSScreen.screens.first?.frame.maxY ?? 0
         let entries = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
 
         var frames: [(rect: CGRect, owner: String, id: String)] = []
@@ -47,7 +46,8 @@ final class DesktopSurfaceService: ObservableObject {
             let pid = (item[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
             let layer = (item[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
             let owner = item[kCGWindowOwnerName as String] as? String ?? "Unknown"
-            guard pid != ownPID, layer == 0 || owner == "Dock" else { continue }
+            // The snow overlay floats above layer 0, so this keeps Snow World's main window but skips the overlay.
+            guard layer == 0 || owner == "Dock" else { continue }
             guard let bounds = item[kCGWindowBounds as String] as? [String: Any],
                   let x = (bounds["X"] as? NSNumber)?.doubleValue,
                   let y = (bounds["Y"] as? NSNumber)?.doubleValue,
@@ -58,6 +58,9 @@ final class DesktopSurfaceService: ObservableObject {
             // CGWindow coordinates start at the top of the primary display; AppKit uses bottom-left.
             let rect = CGRect(x: x, y: mainTop - y - height, width: width, height: height).standardized
             guard screenFrames.contains(where: { $0.intersects(rect) }) else { continue }
+            // The Dock and some utilities own transparent windows that span a whole display.
+            // Treating them as opaque would hide every window behind them from the snow.
+            guard !screenFrames.contains(where: { rect.insetBy(dx: -1, dy: -1).contains($0) }) else { continue }
             let windowID = (item[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? "window"
             frames.append((rect, owner, "\(pid ?? 0)-\(windowID)"))
         }

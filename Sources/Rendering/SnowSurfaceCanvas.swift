@@ -15,12 +15,16 @@ struct SnowSurfaceCanvas: View {
     @State private var brushRadius: CGFloat = 52
     @State private var clearedCells: Set<Int> = []
 
+    // Normalized to the WinterNight image, not to the view.
     private let ledges: [SnowLedge] = [
-        SnowLedge(start: CGPoint(x: 0.055, y: 0.605), end: CGPoint(x: 0.355, y: 0.605), thickness: 8),
-        SnowLedge(start: CGPoint(x: 0.07, y: 0.405), end: CGPoint(x: 0.33, y: 0.405), thickness: 7),
-        SnowLedge(start: CGPoint(x: 0.40, y: 0.35), end: CGPoint(x: 0.565, y: 0.22), thickness: 10),
-        SnowLedge(start: CGPoint(x: 0.565, y: 0.22), end: CGPoint(x: 0.74, y: 0.35), thickness: 10),
-        SnowLedge(start: CGPoint(x: 0.81, y: 0.50), end: CGPoint(x: 0.97, y: 0.50), thickness: 6),
+        SnowLedge(start: CGPoint(x: 0.163, y: 0.449), end: CGPoint(x: 0.202, y: 0.449), thickness: 4), // chimney
+        SnowLedge(start: CGPoint(x: 0.128, y: 0.514), end: CGPoint(x: 0.163, y: 0.509), thickness: 4), // roof behind the chimney
+        SnowLedge(start: CGPoint(x: 0.202, y: 0.498), end: CGPoint(x: 0.266, y: 0.479), thickness: 5), // roof ridge
+        SnowLedge(start: CGPoint(x: 0.272, y: 0.481), end: CGPoint(x: 0.331, y: 0.631), thickness: 5), // right gable
+        SnowLedge(start: CGPoint(x: 0.198, y: 0.613), end: CGPoint(x: 0.334, y: 0.636), thickness: 5), // porch roof
+        SnowLedge(start: CGPoint(x: 0.334, y: 0.636), end: CGPoint(x: 0.369, y: 0.664), thickness: 4), // porch roof edge
+        SnowLedge(start: CGPoint(x: 0.186, y: 0.748), end: CGPoint(x: 0.229, y: 0.748), thickness: 3), // left railing
+        SnowLedge(start: CGPoint(x: 0.316, y: 0.752), end: CGPoint(x: 0.357, y: 0.753), thickness: 3), // right railing
     ]
 
     var body: some View {
@@ -34,28 +38,28 @@ struct SnowSurfaceCanvas: View {
                         let blueShade = Color(red: 0.69, green: 0.83, blue: 0.94)
 
                         for (ledgeIndex, ledge) in ledges.enumerated() {
-                            let x1 = ledge.start.x * size.width
-                            let y1 = ledge.start.y * size.height
-                            let x2 = ledge.end.x * size.width
-                            let y2 = ledge.end.y * size.height
-                            let dx = x2 - x1
-                            let dy = y2 - y1
+                            let start = scenePoint(ledge.start, in: size)
+                            let end = scenePoint(ledge.end, in: size)
+                            let dx = end.x - start.x
+                            let dy = end.y - start.y
                             let length = hypot(dx, dy)
-                            let progress = min(max((growth - Double(ledgeIndex) * 0.08) / 0.72, 0), 1)
+                            let progress = min(max((growth - Double(ledgeIndex) * 0.04) / 0.72, 0), 1)
                             let samples = max(16, Int(length / 8))
+                            // Half the stroke width, so the snow rests on the ledge instead of floating above it.
+                            let lift = ledge.thickness * progress * 0.5
 
                             for sample in 0..<samples {
                                 let t0 = CGFloat(sample) / CGFloat(samples)
                                 let t1 = CGFloat(sample + 1) / CGFloat(samples)
                                 let tm = (t0 + t1) * 0.5
-                                let centerX = x1 + dx * tm
-                                let centerY = y1 + dy * tm - ledge.thickness * progress
+                                let centerX = start.x + dx * tm
+                                let centerY = start.y + dy * tm - lift
                                 let cellID = ledgeIndex * 10_000 + sample
                                 guard !clearedCells.contains(cellID), progress > 0 else { continue }
 
                                 var segment = Path()
-                                segment.move(to: CGPoint(x: x1 + dx * t0, y: y1 + dy * t0 - ledge.thickness * progress))
-                                segment.addLine(to: CGPoint(x: x1 + dx * t1, y: y1 + dy * t1 - ledge.thickness * progress))
+                                segment.move(to: CGPoint(x: start.x + dx * t0, y: start.y + dy * t0 - lift))
+                                segment.addLine(to: CGPoint(x: start.x + dx * t1, y: start.y + dy * t1 - lift))
                                 context.stroke(segment, with: .color(blueShade.opacity(0.58)), lineWidth: 3 + ledge.thickness * progress)
                                 context.stroke(segment, with: .color(snow.opacity(0.96)), lineWidth: 1.5 + ledge.thickness * progress)
 
@@ -121,28 +125,38 @@ struct SnowSurfaceCanvas: View {
             )
             .onAppear {
                 brushRadius = min(geometry.size.width, geometry.size.height) * 0.045
-                clearedCells = Set(UserDefaults.standard.array(forKey: "snow.clearedCells") as? [Int] ?? [])
+                clearedCells = Set(UserDefaults.standard.array(forKey: "snow.clearedCells.v2") as? [Int] ?? [])
             }
         }
         .accessibilityHidden(true)
     }
 
+    /// Maps an image-space point to the view, matching the background's `scaledToFill` crop.
+    private func scenePoint(_ point: CGPoint, in size: CGSize) -> CGPoint {
+        let image = CGSize(width: 3840, height: 2160)
+        let scale = max(size.width / image.width, size.height / image.height)
+        return CGPoint(
+            x: size.width * 0.5 + (point.x - 0.5) * image.width * scale,
+            y: size.height * 0.5 + (point.y - 0.5) * image.height * scale
+        )
+    }
+
     private func clearSnow(around point: CGPoint, size: CGSize, persist: Bool) {
         for (ledgeIndex, ledge) in ledges.enumerated() {
-            let start = CGPoint(x: ledge.start.x * size.width, y: ledge.start.y * size.height)
-            let end = CGPoint(x: ledge.end.x * size.width, y: ledge.end.y * size.height)
+            let start = scenePoint(ledge.start, in: size)
+            let end = scenePoint(ledge.end, in: size)
             let dx = end.x - start.x
             let dy = end.y - start.y
             let length = hypot(dx, dy)
             let samples = max(16, Int(length / 8))
             for sample in 0..<samples {
                 let t = (CGFloat(sample) + 0.5) / CGFloat(samples)
-                let center = CGPoint(x: start.x + dx*t, y: start.y + dy*t - ledge.thickness)
+                let center = CGPoint(x: start.x + dx*t, y: start.y + dy*t - ledge.thickness * 0.5)
                 if hypot(center.x - point.x, center.y - point.y) <= brushRadius {
                     clearedCells.insert(ledgeIndex * 10_000 + sample)
                 }
             }
         }
-        if persist { UserDefaults.standard.set(Array(clearedCells), forKey: "snow.clearedCells") }
+        if persist { UserDefaults.standard.set(Array(clearedCells), forKey: "snow.clearedCells.v2") }
     }
 }

@@ -14,21 +14,21 @@ macOS용 인터랙티브 겨울 데스크탑 프로젝트입니다. SwiftUI로 �
 - 접근성 권한이 있으면 Finder 아이콘 표면 탐색을 시도
 - 데스크탑 상호작용 모드에서 드래그로 눈을 치우고 눈사람 만들기
 
-오버레이는 기본 클릭 통과 모드로 동작합니다. 눈을 직접 만지는 상호작용 모드를 켜면 입력을 받기 위해 해당 모니터의 클릭이 Snow World에 전달되며, 메뉴 막대에서 끌 수 있습니다. 창/Dock 표면은 창 경계 근사치이고, Finder 아이콘 탐색은 접근성 권한과 Finder가 제공하는 접근성 요소에 따라 달라집니다.
+오버레이는 기본 클릭 통과 모드로 동작합니다. 눈을 직접 만지는 상호작용 모드를 켜면 입력을 받기 위해 해당 모니터의 클릭이 Snow World에 전달되며, 메뉴 막대에서 끌 수 있습니다. 창 표면은 창 경계 근사치이고, Dock은 화면 전체 크기의 투명 창으로 보고되어 아직 눈이 쌓이지 않습니다. Finder 아이콘 탐색은 접근성 권한과 Finder가 제공하는 접근성 요소에 따라 달라집니다.
 
 배경 에셋은 3840×2160으로 제공됩니다. 현재는 1672×941 생성 이미지를 고품질 리사이즈한 버전입니다.
 
-> 현재 작업 환경은 Linux라 Xcode 빌드와 실기기 실행은 아직 검증하지 못했습니다. 아래 절차는 macOS에서 실행해야 합니다.
+> Xcode 27.2에서 빌드하고 단일 디스플레이 Mac에서 배경화면 적용과 창 위 적설을 확인했습니다. 다중 디스플레이는 아직 검증하지 못했습니다.
 
 ## 시작하기
 
 1. macOS에 Xcode와 Tuist를 준비합니다.
 2. 저장소 루트에서 `tuist generate`를 실행합니다.
-3. 생성된 `SnowWorld.xcodeproj`를 열어 `SnowWorld` 스킴을 실행합니다.
+3. 생성된 `SnowWorld.xcworkspace`를 열어 `SnowWorld` 스킴을 실행합니다.
 
 ```sh
 tuist generate
-open SnowWorld.xcodeproj
+open SnowWorld.xcworkspace
 ```
 
 자세한 작업 범위와 다음 구현 단계는 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)를 참고하세요.

@@ -32,11 +32,11 @@ struct DesktopSnowOverlayView: View {
                             for cell in 0..<cellCount where !clearedCells.contains("\(surface.id):\(cell)") {
                                 let left = x1 + width * CGFloat(cell) / CGFloat(cellCount)
                                 let right = x1 + width * CGFloat(cell + 1) / CGFloat(cellCount)
-                                let rect = CGRect(x: left, y: y, width: max(1, right - left), height: thickness + 3)
+                                let rect = CGRect(x: left, y: y - thickness, width: max(1, right - left), height: thickness + 3)
                                 context.fill(Path(roundedRect: rect, cornerRadius: thickness * 0.55), with: .color(shade.opacity(0.65)))
                                 var highlight = Path()
-                                highlight.move(to: CGPoint(x: left, y: y + 1))
-                                highlight.addLine(to: CGPoint(x: right, y: y + 1))
+                                highlight.move(to: CGPoint(x: left, y: y - thickness + 1))
+                                highlight.addLine(to: CGPoint(x: right, y: y - thickness + 1))
                                 context.stroke(highlight, with: .color(snow.opacity(0.98)), lineWidth: 2 + buildup * 2)
 
                                 // Occasional clumps pass the edge and fall under gravity.
