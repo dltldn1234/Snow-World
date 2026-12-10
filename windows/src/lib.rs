@@ -2,6 +2,8 @@
 
 pub mod cutout;
 pub mod geometry;
+pub mod model;
+pub mod santa;
 pub mod sim;
 pub mod surfaces;
 pub mod textures;

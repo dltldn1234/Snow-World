@@ -57,3 +57,22 @@ pub fn subtract(covered: Span, spans: Vec<Span>) -> Vec<Span> {
     }
     rest
 }
+
+/// An affine transform for row vectors: `a b`, `c d`, then the translation `e f`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mat(pub [f64; 6]);
+
+impl Mat {
+    pub const IDENTITY: Mat = Mat([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+    /// Scales, then turns counterclockwise, then moves.
+    pub fn place(at: Point, angle: f64, scale_x: f64, scale_y: f64) -> Mat {
+        let (sin, cos) = angle.sin_cos();
+        Mat([scale_x * cos, scale_x * sin, -scale_y * sin, scale_y * cos, at.x, at.y])
+    }
+
+    pub fn then(self, next: Mat) -> Mat {
+        let ([a, b, c, d, e, f], [p, q, r, s, t, u]) = (self.0, next.0);
+        Mat([a * p + b * r, a * q + b * s, c * p + d * r, c * q + d * s, e * p + f * r + t, e * q + f * s + u])
+    }
+}
