@@ -91,7 +91,8 @@ $graphics = [System.Drawing.Graphics]::FromImage($photo)
 $area = New-Object System.Drawing.Rectangle 0, 0, 480, 400
 $graphics.FillRectangle((New-Object System.Drawing.Drawing2D.LinearGradientBrush $area, 'SkyBlue', 'DarkGreen', 70), $area)
 $graphics.DrawImage($face, 150, 80, 200, 250)
-$file = Join-Path $env:TEMP 'photo.png'
+# Not in the temporary folder: a ~ in the path would be typed as Return.
+$file = Join-Path $env:PUBLIC 'photo.png'
 $photo.Save($file)
 Press $characters 15
 [System.Windows.Forms.SendKeys]::SendWait("$file{ENTER}")

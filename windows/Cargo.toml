@@ -19,9 +19,17 @@ serde_json = "1"
 tract-onnx = { version = "0.23", default-features = false }
 
 [profile.release]
-lto = "thin"
+lto = true
+opt-level = "s"
 codegen-units = 1
 strip = true
+
+# Small, except where speed matters: the snow itself and the arithmetic of the neural network.
+[profile.release.package.snow-world]
+opt-level = 3
+
+[profile.release.package.tract-linalg]
+opt-level = 3
 
 [target.'cfg(windows)'.dependencies]
 windows-numerics = "0.3"
