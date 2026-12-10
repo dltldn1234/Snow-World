@@ -90,7 +90,7 @@ final class SnowLayerView: NSView {
             return
         }
         if layer?.isHidden == true { layer?.isHidden = false }
-        let now = CACurrentMediaTime()
+        let now = frameTime
         defer { lastFrame = now }
         guard let lastFrame else { return }
         simulation.size = bounds.size
@@ -117,12 +117,19 @@ final class SnowLayerView: NSView {
         simulation.pointer = SnowPointer(position: location, isPressed: isPressed && !window.ignoresMouseEvents)
     }
 
-    /// Full refresh rate only while something is being dragged, to save energy.
+    /// When this frame will be on screen. The time of the call varies, which would make fast things judder.
+    private var frameTime: CFTimeInterval {
+        if #available(macOS 14.0, *), let link = link as? CADisplayLink { return link.targetTimestamp }
+        return CACurrentMediaTime()
+    }
+
+    /// Full refresh rate only while something moves fast or is being dragged, to save energy.
     private func updateFrameRate() {
         guard #available(macOS 14.0, *), let link = link as? CADisplayLink else { return }
-        let rate: Float = NSEvent.pressedMouseButtons != 0 ? 120 : 60
+        let isFast = NSEvent.pressedMouseButtons != 0 || simulation.hasFastMotion
+        let rate: Float = isFast ? 120 : 60
         if link.preferredFrameRateRange.preferred != rate {
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: isFast ? 80 : 30, maximum: rate, preferred: rate)
         }
     }
 

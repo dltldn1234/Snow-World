@@ -188,8 +188,9 @@ final class DesktopSurfaceService {
         guard reader.start(primaryTop: Self.primaryTop, listsAll: checksAway) else { return }
         lastWindowRead = now
         if checksAway { lastAwayCheck = now }
-        // Usually done within a millisecond, in time for this frame. During transitions the system may take
-        // hundreds, and the snow must not freeze meanwhile.
+        // Snow on a dragged window should move in the same frame. Otherwise the next one is soon enough,
+        // and the system may take hundreds of milliseconds to answer during transitions.
+        guard wasPressed else { return }
         reader.wait(milliseconds: 3)
         applyFinishedRead()
     }
@@ -377,7 +378,7 @@ private final class WindowReader: @unchecked Sendable {
     private static func frames(in entries: [[String: Any]], primaryTop: CGFloat, where isIncluded: (Int) -> Bool) -> [WindowFrame] {
         entries.compactMap { item in
             guard let layer = item[kCGWindowLayer as String] as? Int, isIncluded(layer),
-                  (item[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  (item[kCGWindowAlpha as String] as? Double ?? 1) > 0.5, // Closing windows fade out.
                   let number = item[kCGWindowNumber as String] as? Int,
                   let pid = item[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = item[kCGWindowBounds as String] as? NSDictionary,

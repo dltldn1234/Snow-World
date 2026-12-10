@@ -166,6 +166,13 @@ final class SnowSimulation {
         random = SeededGenerator(state: seed)
     }
 
+    /// Whether anything falls or rolls fast enough to look choppy at a low frame rate.
+    var hasFastMotion: Bool {
+        !slabs.isEmpty || clumpCount > 8
+            || balls.contains { $0.velocity.dx != 0 || ($0.support == nil && $0.restsOn == nil) }
+            || snowmen.contains { $0.support == nil }
+    }
+
     func step(_ elapsed: TimeInterval, surfaces: [SnowSurface]) {
         let dt = CGFloat(min(max(elapsed, 0), 1.0 / 20.0))
         guard dt > 0 else { return }
