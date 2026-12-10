@@ -1,6 +1,7 @@
 # Starts the app on a real Windows desktop, clicks through it and takes pictures.
 param([string]$App, [string]$Out)
 $ErrorActionPreference = 'Stop'
+trap { Get-Content (Join-Path $env:APPDATA 'Snow World\log.txt') -ErrorAction Continue; break }
 New-Item -ItemType Directory -Force $Out | Out-Null
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
@@ -13,7 +14,8 @@ public static class Desk {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
-    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, int[] sides);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 }
 '@
@@ -86,12 +88,17 @@ if ($settings -eq [IntPtr]::Zero) { throw 'The settings window did not open.' }
 
 # The winter wallpaper and back, pressing the buttons twice as an impatient user would.
 function Get-Wallpaper { (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper }
-function Press($id) { [Desk]::SendMessage($settings, 0x111, [IntPtr]$id, [IntPtr]::Zero) | Out-Null; Start-Sleep 2 }
+function Press($window, $id) {
+    $sides = New-Object int[] 4
+    if (-not [Desk]::GetWindowRect([Desk]::GetDlgItem($window, $id), $sides)) { throw "There is no control $id." }
+    Click ([int](($sides[0] + $sides[2]) / 2)) ([int](($sides[1] + $sides[3]) / 2))
+    Start-Sleep 2
+}
 $before = Get-Wallpaper
-Press 12; Press 12; Save-Picture '5b-winter'
+Press $settings 12; Press $settings 12; Save-Picture '5b-winter'
 Write-Host "Wallpaper: '$before' -> '$(Get-Wallpaper)'"
 if ((Get-Wallpaper) -notlike '*winter-night.jpg') { throw 'The winter wallpaper was not applied.' }
-Press 13; Save-Picture '5c-restored'
+Press $settings 13; Save-Picture '5c-restored'
 if ((Get-Wallpaper) -ne $before) { throw "The old wallpaper did not come back: '$(Get-Wallpaper)'" }
 [Desk]::PostMessage($settings, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 
