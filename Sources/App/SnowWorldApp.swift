@@ -7,7 +7,7 @@ struct SnowWorldApp: App {
 
     var body: some Scene {
         MenuBarExtra("Snow World", systemImage: "snowflake") {
-            SnowMenu(settings: delegate.settings, overlayController: delegate.overlayController)
+            SnowMenu(settings: delegate.settings, overlayController: delegate.overlayController, windows: delegate.windows)
         }
         .menuBarExtraStyle(.menu)
 
@@ -16,11 +16,6 @@ struct SnowWorldApp: App {
                 .frame(minWidth: 900, minHeight: 560)
         }
         .defaultSize(width: 1280, height: 720)
-
-        Window("내 캐릭터", id: CharactersView.windowID) {
-            CharactersView(store: delegate.overlayController.characters)
-        }
-        .defaultSize(width: 520, height: 420)
     }
 }
 
@@ -29,9 +24,12 @@ struct SnowWorldApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings = SnowSettings()
     let overlayController = DesktopOverlayController()
+    private(set) lazy var windows = AppWindows(settings: settings, overlayController: overlayController)
+    private lazy var sidePanel = SidePanelController(windows: windows)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         overlayController.start(settings: settings)
+        sidePanel.start(settings: settings)
         LaunchAtLogin.enableOnFirstInstalledLaunch()
     }
 
@@ -43,6 +41,7 @@ private struct SnowMenu: View {
 
     @ObservedObject var settings: SnowSettings
     @ObservedObject var overlayController: DesktopOverlayController
+    let windows: AppWindows
     @Environment(\.openWindow) private var openWindow
     @State private var launchesAtLogin = LaunchAtLogin.isEnabled
 
@@ -52,13 +51,12 @@ private struct SnowMenu: View {
         Toggle("마우스로 눈 굴리기", isOn: $settings.desktopInteractionModeEnabled)
         Toggle("산타 썰매 이벤트", isOn: $settings.santaEventEnabled)
         Toggle("데스크탑 위에 눈 표시", isOn: $settings.desktopOverlayEnabled)
+        Toggle("사이드 패널 표시", isOn: $settings.sidePanelEnabled)
 
         Divider()
 
-        Button("내 캐릭터…") {
-            openWindow(id: CharactersView.windowID)
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        Button("내 캐릭터…") { windows.show(.characters) }
+        Button("눈 설정…") { windows.show(.snow) }
         Button("4K 겨울 배경화면 적용") { overlayController.applyWinterWallpaper() }
         if let status = overlayController.wallpaperStatus { Text(status) }
         if !overlayController.accessibilityPermissionGranted {

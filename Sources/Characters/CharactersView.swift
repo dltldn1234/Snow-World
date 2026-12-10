@@ -2,8 +2,6 @@ import SwiftUI
 
 /// Where the user adds pictures and decides how their characters look.
 struct CharactersView: View {
-    static let windowID = "characters"
-
     @ObservedObject var store: CharacterStore
     @State private var isChoosing = false
     @State private var isTargeted = false

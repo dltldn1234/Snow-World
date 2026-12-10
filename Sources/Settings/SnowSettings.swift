@@ -29,6 +29,10 @@ final class SnowSettings: ObservableObject {
         didSet { defaults.set(desktopInteractionModeEnabled, forKey: Key.desktopInteractionModeEnabled) }
     }
 
+    @Published var sidePanelEnabled: Bool {
+        didSet { defaults.set(sidePanelEnabled, forKey: Key.sidePanelEnabled) }
+    }
+
     init() {
         isSnowing = defaults.object(forKey: Key.isSnowing) as? Bool ?? true
         accumulatesSnow = defaults.object(forKey: Key.accumulatesSnow) as? Bool ?? true
@@ -36,6 +40,7 @@ final class SnowSettings: ObservableObject {
         santaEventEnabled = defaults.object(forKey: Key.santaEventEnabled) as? Bool ?? true
         desktopOverlayEnabled = defaults.object(forKey: Key.desktopOverlayEnabled) as? Bool ?? true
         desktopInteractionModeEnabled = defaults.object(forKey: Key.desktopInteractionModeEnabled) as? Bool ?? true
+        sidePanelEnabled = defaults.object(forKey: Key.sidePanelEnabled) as? Bool ?? true
     }
 
     private enum Key {
@@ -45,5 +50,6 @@ final class SnowSettings: ObservableObject {
         static let santaEventEnabled = "snow.santaEventEnabled"
         static let desktopOverlayEnabled = "snow.desktopOverlayEnabled"
         static let desktopInteractionModeEnabled = "snow.desktopInteractionModeEnabled"
+        static let sidePanelEnabled = "app.sidePanelEnabled"
     }
 }
