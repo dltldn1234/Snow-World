@@ -7,6 +7,7 @@ mod panel;
 mod scene;
 mod settings;
 mod tray;
+mod wallpaper;
 
 use snow_core::model::Model;
 use std::{
