@@ -109,7 +109,7 @@ final class DesktopOverlayController: ObservableObject {
         let service = surfaceService
         panel.contentView = NSHostingView(rootView: DesktopSnowOverlayView(
             screenSize: frame.size, showsEvents: showsEvents, settings: settings,
-            isInView: { MainActor.assumeIsolated { service.isDesktopInView(on: frame) } },
+            isInView: { [weak panel] in MainActor.assumeIsolated { service.isDesktopInView(on: frame, overlay: panel?.windowNumber ?? 0) } },
             surfaces: { [weak panel] in MainActor.assumeIsolated { service.surfaces(on: frame, overlay: panel?.windowNumber ?? 0) } }
         ))
         panel.setFrame(frame, display: false)
