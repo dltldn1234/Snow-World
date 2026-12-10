@@ -5,13 +5,14 @@ struct SnowmanChat {
     private(set) var isTalking = false
 
     private var speakers: [Int] = []
-    private var lines: [String] = []
+    private var lines: [ToneLine] = []
     private var nextLine = 0
     private var wait: CGFloat = 2.5
     private var newcomer: Int?
     private var unusedDialogues: [[String]] = []
     private var unusedThoughts: [String] = []
     private var unusedCharacterDialogues: [[String]] = []
+    private var unusedToneDialogues: [[ToneLine]] = []
 
     mutating func update(_ dt: CGFloat, snowmen: inout [Snowman], busy: Set<Int>, random: inout SeededGenerator) {
         for index in snowmen.indices {
@@ -47,8 +48,16 @@ struct SnowmanChat {
             newcomer = nil
             let host = snowmen.filter { $0.id != id && available.contains($0.id) }
                 .min { abs($0.position.x - arrival.position.x) < abs($1.position.x - arrival.position.x) }
-            if let host, let greeting = Self.greetings.randomElement(using: &random) {
-                start(greeting, between: [host.id, id], &snowmen, random: &random)
+            if let host {
+                let greeting: [ToneLine]?
+                if !host.ownLines.isEmpty {
+                    greeting = Self.smallTalk(random: &random)
+                } else if host.tone != .basic {
+                    greeting = Self.toneGreetings.randomElement(using: &random)
+                } else {
+                    greeting = Self.greetings.randomElement(using: &random)?.map { ToneLine($0) }
+                }
+                start(greeting ?? [], between: [host.id, id], &snowmen, random: &random)
                 return
             }
         }
@@ -58,22 +67,37 @@ struct SnowmanChat {
             if let index = snowmen.firstIndex(where: { $0.id == first }) {
                 snowmen[index].facing = 0
                 let isCharacter = snowmen[index].character != nil
-                snowmen[index].say(isCharacter ? Self.characterThoughts.randomElement(using: &random) ?? "" : unusedThoughts.removeLast())
+                snowmen[index].say(isCharacter ? snowmen[index].line(for: .thought, random: &random) : unusedThoughts.removeLast())
             }
             wait = .random(in: 8...16, using: &random)
             return
         }
+        let pair = snowmen.filter { $0.id == first || $0.id == second }
+        if pair.contains(where: { !$0.ownLines.isEmpty }) {
+            start(Self.smallTalk(random: &random), between: [first, second], &snowmen, random: &random)
+            return
+        }
+        if pair.contains(where: { $0.tone != .basic }) {
+            if unusedToneDialogues.isEmpty { unusedToneDialogues = Self.toneDialogues.shuffled(using: &random) }
+            start(unusedToneDialogues.removeLast(), between: [first, second], &snowmen, random: &random)
+            return
+        }
         // Most snowman talk is about being made of snow.
-        if snowmen.contains(where: { ($0.id == first || $0.id == second) && $0.character != nil }) {
+        if pair.contains(where: { $0.character != nil }) {
             if unusedCharacterDialogues.isEmpty { unusedCharacterDialogues = Self.characterDialogues.shuffled(using: &random) }
-            start(unusedCharacterDialogues.removeLast(), between: [first, second], &snowmen, random: &random)
+            start(unusedCharacterDialogues.removeLast().map { ToneLine($0) }, between: [first, second], &snowmen, random: &random)
             return
         }
         if unusedDialogues.isEmpty { unusedDialogues = Self.dialogues.shuffled(using: &random) }
-        start(unusedDialogues.removeLast(), between: [first, second], &snowmen, random: &random)
+        start(unusedDialogues.removeLast().map { ToneLine($0) }, between: [first, second], &snowmen, random: &random)
     }
 
-    private mutating func start(_ dialogue: [String], between ids: [Int], _ snowmen: inout [Snowman], random: inout SeededGenerator) {
+    /// Fits around lines the user wrote: whoever has some says those instead.
+    private static func smallTalk(random: inout SeededGenerator) -> [ToneLine] {
+        Array(openers.shuffled(using: &random).prefix(1) + replies.shuffled(using: &random).prefix(2))
+    }
+
+    private mutating func start(_ dialogue: [ToneLine], between ids: [Int], _ snowmen: inout [Snowman], random: inout SeededGenerator) {
         speakers = ids
         lines = dialogue
         nextLine = 0
@@ -94,7 +118,17 @@ struct SnowmanChat {
         snowmen[listener].facing = -direction
         snowmen[speaker].isListening = false
         snowmen[listener].isListening = true
-        snowmen[speaker].say(lines[nextLine])
+        if let own = snowmen[speaker].ownLine(random: &random) {
+            snowmen[speaker].say(own)
+        } else {
+            let tone = snowmen[speaker].tone
+            var text = lines[nextLine][tone]
+            // Calls the other by name now and then, but not in every sentence.
+            if nextLine == 0, let name = snowmen[listener].character?.name, !name.isEmpty, Bool.random(using: &random) {
+                text = tone.address(name) + text
+            }
+            snowmen[speaker].say(text)
+        }
         wait = (snowmen[speaker].speech?.remaining ?? 2) + 0.35
         nextLine += 1
     }
