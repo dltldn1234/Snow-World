@@ -56,21 +56,23 @@ tuist generate
   <img src="docs/images/windows.png" alt="Windows 11에서 메모장과 작업 표시줄에 눈이 쌓이고, 산타가 지나가고, 눈사람과 캐릭터가 서 있는 화면" width="720">
 </p>
 
-**필요한 것:** 64비트 Windows 10 또는 11. 빌드하려면 [Rust](https://rustup.rs)와 Visual Studio Build Tools(C++)도 필요합니다.
+### [⬇️ SnowWorld.exe 내려받기](https://github.com/dltldn1234/Snow-World/releases/latest/download/SnowWorld.exe)
 
-```powershell
-git clone https://github.com/dltldn1234/Snow-World.git
-cd Snow-World\windows
-cargo run --release
-```
-
-실행 파일은 `target\release\SnowWorld.exe` 하나이고, 설치 없이 실행됩니다. 직접 빌드하지 않으려면 GitHub에 로그인한 뒤 [Windows 작업](https://github.com/dltldn1234/Snow-World/actions/workflows/windows.yml?query=is%3Asuccess)에서 최근 실행을 열고 `SnowWorld-Windows`를 내려받으세요.
+64비트 Windows 10 또는 11에서 설치 없이 실행됩니다. 지난 버전은 [릴리스](https://github.com/dltldn1234/Snow-World/releases)에 있습니다.
 
 - **처음 실행할 때:** 서명하지 않은 앱이라 "Windows의 PC 보호" 창이 뜰 수 있습니다. 이 저장소에서 받은 파일이 맞다면 **추가 정보 > 실행**을 누르세요.
 - **끄기와 설정:** 작업 표시줄 오른쪽의 눈송이 아이콘을 클릭하세요. Windows를 켤 때 자동으로 실행하는 설정은 **눈 설정**에 있고, 기본은 꺼져 있습니다.
 - **노트북:** 배터리를 쓰는 동안 움직임이 적으면 화면을 덜 자주 그려 전력을 아낍니다.
 - **캐릭터 저장 위치:** `%APPDATA%\Snow World\Characters`
 - **확인한 환경:** GitHub Actions의 Windows 가상 컴퓨터. LG 그램을 포함한 실제 노트북에서는 아직 확인하지 못했습니다.
+
+직접 빌드하려면 [Rust](https://rustup.rs)와 Visual Studio Build Tools(C++)가 필요합니다. 실행 파일은 `target\release\SnowWorld.exe`에 생깁니다.
+
+```powershell
+git clone https://github.com/dltldn1234/Snow-World.git
+cd Snow-World\windows
+cargo run --release
+```
 
 ## 🧣 두 버전의 차이
 
