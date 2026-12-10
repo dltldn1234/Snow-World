@@ -31,10 +31,26 @@ final class SnowSimulationTests: XCTestCase {
         let dock = try XCTUnwrap(simulation.piles["dock"])
         XCTAssertGreaterThan(window.volume, 100)
         XCTAssertGreaterThan(dock.volume, 100)
-        // The window shelters the part of the Dock beneath it.
-        let sheltered = dock.depths.indices.filter { (300...500).contains(dock.x(ofCell: $0)) }.map { dock.depths[$0] }
-        let open = dock.depths.indices.filter { (80...160).contains(dock.x(ofCell: $0)) }.map { dock.depths[$0] }
-        XCTAssertGreaterThan(open.reduce(0, +) / CGFloat(open.count), sheltered.reduce(0, +) / CGFloat(sheltered.count))
+    }
+
+    func testOverlappingSurfacesFillEvenly() throws {
+        let simulation = makeSimulation()
+        let stacked = [
+            surface("back", x: 0...800, y: 300), surface("front", x: 0...800, y: 220),
+            surface("dock", x: 0...800, y: 60, kind: .dock),
+        ]
+        run(simulation, seconds: 25, surfaces: stacked)
+        let volumes = try ["back", "front", "dock"].map { try XCTUnwrap(simulation.piles[$0]).volume }
+        XCTAssertGreaterThan(try XCTUnwrap(volumes.min()), try XCTUnwrap(volumes.max()) * 0.6)
+    }
+
+    func testSnowLiesEvenly() throws {
+        let simulation = makeSimulation()
+        run(simulation, seconds: 60, surfaces: [surface()])
+        let middle = try XCTUnwrap(simulation.piles["window"]).depths.dropFirst(10).dropLast(10)
+        let average = middle.reduce(0, +) / CGFloat(middle.count)
+        XCTAssertGreaterThan(try XCTUnwrap(middle.min()), average * 0.6)
+        XCTAssertLessThan(try XCTUnwrap(middle.max()), average * 1.4)
     }
 
     func testDepthNeverExceedsLimit() throws {
@@ -182,5 +198,87 @@ final class SnowSimulationTests: XCTestCase {
             }
         }
         XCTAssertEqual(simulation.balls.count, 2)
+    }
+
+    // MARK: - Rolling on windows, stacking, breaking
+
+    private func simulationWithBalls(_ balls: [Snowball]) -> SnowSimulation {
+        let simulation = makeSimulation()
+        simulation.isSnowing = false
+        simulation.step(1.0 / 60, surfaces: dockAndGround)
+        simulation.balls = balls
+        return simulation
+    }
+
+    func testSnowRollsOnWindowsAndIcons() throws {
+        for kind in [SnowSurface.Kind.window, .icon] {
+            let simulation = makeSimulation()
+            let target = surface(kind: kind)
+            run(simulation, seconds: 60, surfaces: [target])
+            for frame in 0...60 {
+                simulation.pointer = SnowPointer(position: CGPoint(x: 250 + CGFloat(frame) * 4, y: 207), isPressed: true)
+                simulation.step(1.0 / 60, surfaces: [target])
+            }
+            XCTAssertGreaterThan(try XCTUnwrap(simulation.balls.first).radius, 12)
+        }
+    }
+
+    func testFullyGrownBallStillClearsSnow() throws {
+        let simulation = makeSimulation()
+        run(simulation, seconds: 120, surfaces: dockAndGround)
+        simulation.balls = [Snowball(id: 99, position: CGPoint(x: 200, y: 106), radius: Snowball.maxRadius, support: "dock")]
+        press(simulation, from: CGPoint(x: 200, y: 100), toX: 600)
+        let pile = try XCTUnwrap(simulation.piles["dock"])
+        let track = pile.depths.indices.filter { (300...500).contains(pile.x(ofCell: $0)) }.map { pile.depths[$0] }
+        XCTAssertLessThan(track.reduce(0, +) / CGFloat(track.count), 5)
+    }
+
+    func testThreeStackedBallsBecomeASnowman() {
+        let simulation = simulationWithBalls([
+            Snowball(id: 101, position: CGPoint(x: 400, y: 90), radius: 30, support: "dock"),
+            Snowball(id: 102, position: CGPoint(x: 405, y: 150), radius: 22),
+        ])
+        run(simulation, seconds: 1, surfaces: dockAndGround)
+        XCTAssertEqual(simulation.balls.last?.restsOn, 101)
+        XCTAssertTrue(simulation.snowmen.isEmpty)
+        simulation.balls.append(Snowball(id: 103, position: CGPoint(x: 396, y: 190), radius: 16))
+        run(simulation, seconds: 1, surfaces: dockAndGround)
+        XCTAssertEqual(simulation.snowmen.count, 1)
+        XCTAssertTrue(simulation.balls.isEmpty)
+        XCTAssertNotNil(simulation.snowmen.first?.speech)
+    }
+
+    func testBallBreaksAfterALongFallButNotAShortOne() {
+        let high = simulationWithBalls([Snowball(id: 101, position: CGPoint(x: 400, y: 390), radius: 20)])
+        run(high, seconds: 2, surfaces: dockAndGround)
+        XCTAssertTrue(high.balls.isEmpty)
+        let low = simulationWithBalls([Snowball(id: 101, position: CGPoint(x: 400, y: 140), radius: 20)])
+        run(low, seconds: 2, surfaces: dockAndGround)
+        XCTAssertEqual(low.balls.count, 1)
+    }
+
+    func testBallBreaksWhenThrownAtAWall() {
+        let simulation = simulationWithBalls([
+            Snowball(id: 101, position: CGPoint(x: 650, y: 200), radius: 20, velocity: CGVector(dx: 1500, dy: 100)),
+        ])
+        run(simulation, seconds: 0.2, surfaces: dockAndGround)
+        XCTAssertTrue(simulation.balls.isEmpty)
+        XCTAssertTrue(simulation.particles.contains(where: \.isClump))
+    }
+
+    func testSnowmenTalkToEachOther() {
+        let simulation = simulationWithBalls([])
+        simulation.snowmen = [
+            Snowman(id: 1, position: CGPoint(x: 250, y: 60), radius: 24, support: "dock"),
+            Snowman(id: 2, position: CGPoint(x: 550, y: 60), radius: 24, support: "dock"),
+        ]
+        var speakers: Set<Int> = []
+        for _ in 0..<(60 * 20) {
+            simulation.step(1.0 / 60, surfaces: dockAndGround)
+            for snowman in simulation.snowmen where snowman.speech != nil { speakers.insert(snowman.id) }
+        }
+        XCTAssertEqual(speakers, [1, 2])
+        XCTAssertGreaterThan(simulation.snowmen[0].facing, 0)
+        XCTAssertLessThan(simulation.snowmen[1].facing, 0)
     }
 }

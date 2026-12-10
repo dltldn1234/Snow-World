@@ -22,6 +22,8 @@ final class SnowLayerView: NSView {
     }
 
     private var ballLayers: [Int: BallLayer] = [:]
+    private var snowmanLayers: [Int: SnowmanLayer] = [:]
+    private let bubbleContainer = CALayer()
     private var flakeLayers: [CALayer] = []
     private var pileLayers: [String: PileLayer] = [:]
     private let pileContainer = CALayer()
@@ -37,6 +39,7 @@ final class SnowLayerView: NSView {
         layer?.masksToBounds = true
         layer?.addSublayer(pileContainer)
         layer?.addSublayer(flakeContainer)
+        layer?.addSublayer(bubbleContainer)
     }
 
     @available(*, unavailable)
@@ -116,6 +119,7 @@ final class SnowLayerView: NSView {
         CATransaction.setDisableActions(true)
         renderPiles()
         renderBalls()
+        renderSnowmen()
         renderParticles()
         CATransaction.commit()
     }
@@ -151,13 +155,33 @@ final class SnowLayerView: NSView {
         }
         for ball in simulation.balls {
             let layers = ballLayers[ball.id] ?? makeBallLayer(ball.id)
+            let isHidden = simulation.isCovered(ball.support, at: ball.position.x)
             let bounds = CGRect(x: 0, y: 0, width: ball.radius * 2, height: ball.radius * 2)
             for layer in [layers.texture, layers.shading] {
                 layer.bounds = bounds
                 layer.position = ball.position
+                layer.isHidden = isHidden
             }
             // Only the surface turns; the light stays where it is.
             layers.texture.setAffineTransform(CGAffineTransform(rotationAngle: ball.rotation))
+        }
+    }
+
+    private func renderSnowmen() {
+        let ids = Set(simulation.snowmen.map(\.id))
+        for (id, layer) in snowmanLayers where !ids.contains(id) {
+            layer.removeFromSuperlayers()
+            snowmanLayers[id] = nil
+        }
+        for snowman in simulation.snowmen {
+            let layer = snowmanLayers[snowman.id] ?? {
+                let new = SnowmanLayer(id: snowman.id, scale: window?.backingScaleFactor ?? 2)
+                pileContainer.addSublayer(new.figure)
+                bubbleContainer.addSublayer(new.bubble)
+                snowmanLayers[snowman.id] = new
+                return new
+            }()
+            layer.update(snowman, isHidden: simulation.isCovered(snowman.support, at: snowman.position.x), in: bounds.size)
         }
     }
 
@@ -258,7 +282,7 @@ final class SnowLayerView: NSView {
     }
 
     /// A slightly lumpy white disc with packed-snow dents that make the rolling visible.
-    private static let ballTexture = drawImage(side: 192) { context, side in
+    static let ballTexture = drawImage(side: 192) { context, side in
         let center = side / 2
         let outline = CGMutablePath()
         for step in 0..<72 {
@@ -283,7 +307,7 @@ final class SnowLayerView: NSView {
     }
 
     /// Light from the upper left, cool shadow at the lower right.
-    private static let ballShading = drawImage(side: 192) { context, side in
+    static let ballShading = drawImage(side: 192) { context, side in
         guard let space = context.colorSpace, let gradient = CGGradient(
             colorSpace: space,
             colorComponents: [1, 1, 1, 0.5, 0.8, 0.89, 0.97, 0.05, 0.36, 0.5, 0.68, 0.55],

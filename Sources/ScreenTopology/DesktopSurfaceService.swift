@@ -12,10 +12,12 @@ final class DesktopSurfaceService {
     }
 
     private(set) var accessibilityPermissionGranted = false
-    var surfaceCount: Int { windows.count + icons.count + (dockFrame == nil ? 0 : 1) }
+    var surfaceCount: Int { windows.count + widgets.count + icons.count + (dockFrame == nil ? 0 : 1) }
 
     /// Front to back, in AppKit screen coordinates.
     private var windows: [WindowFrame] = []
+    /// Desktop widgets, which sit behind every window.
+    private var widgets: [WindowFrame] = []
     private var dockFrame: CGRect?
     private var icons: [CGRect] = []
     private var lastWindowRead: CFTimeInterval = 0
@@ -102,10 +104,17 @@ final class DesktopSurfaceService {
         if let dock = dockFrame, dock.intersects(screenFrame) {
             add("dock", .dock, dock.minX + 14, dock.maxX - 14, dock.maxY, depth: 28, behind: [])
         }
+        for widget in widgets {
+            add(widget.id, .icon, widget.rect.minX + 16, widget.rect.maxX - 16, widget.rect.maxY - 8, depth: 16, behind: solid[...])
+        }
         for icon in icons {
-            add("icon-\(Int(icon.minX))-\(Int(icon.minY))", .icon, icon.minX + 4, icon.maxX - 4, icon.maxY, depth: 12, behind: solid[...])
+            add("icon-\(Int(icon.minX))-\(Int(icon.minY))", .icon, icon.minX + 4, icon.maxX - 4, icon.maxY, depth: 14, behind: solid[...])
         }
         add("ground", .ground, screenFrame.minX, screenFrame.maxX, screenFrame.minY, depth: 36, behind: solid[...])
+        if let dock = dockFrame, dock.intersects(screenFrame), let last = result.indices.last, result[last].kind == .ground {
+            let hidden = (dock.minX - screenFrame.minX)...(dock.maxX - screenFrame.minX)
+            result[last].visible = Self.subtract(hidden, from: result[last].visible)
+        }
         return result
     }
 
@@ -122,22 +131,30 @@ final class DesktopSurfaceService {
     private func readWindows() {
         let now = CACurrentMediaTime()
         lastWindowRead = now
-        let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let entries = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         let primaryTop = Self.primaryTop
-        let updated: [WindowFrame] = entries.compactMap { item in
-            // The snow overlay sits above layer 0, so it never counts as a window here.
-            guard (item[kCGWindowLayer as String] as? Int) == 0,
+        // The snow overlay sits above layer 0, so it never counts as a window here.
+        let updated = Self.frames(in: entries, primaryTop: primaryTop) { $0 == 0 }
+        let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
+        let updatedWidgets = Self.frames(in: entries, primaryTop: primaryTop) { $0 > iconLevel && $0 < iconLevel + 10 }
+            .filter { $0.rect.width < 900 && $0.rect.height >= 100 }
+        if updated != windows || updatedWidgets != widgets {
+            windows = updated
+            widgets = updatedWidgets
+            lastWindowChange = now
+        }
+    }
+
+    private static func frames(in entries: [[String: Any]], primaryTop: CGFloat, where isIncluded: (Int) -> Bool) -> [WindowFrame] {
+        entries.compactMap { item in
+            guard let layer = item[kCGWindowLayer as String] as? Int, isIncluded(layer),
                   (item[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
                   let number = item[kCGWindowNumber as String] as? Int,
                   let pid = item[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = item[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.width >= 100, rect.height >= 60 else { return nil }
-            return WindowFrame(id: "window-\(number)", pid: pid, rect: Self.flip(rect, primaryTop: primaryTop))
-        }
-        if updated != windows {
-            windows = updated
-            lastWindowChange = now
+            return WindowFrame(id: "window-\(number)", pid: pid, rect: flip(rect, primaryTop: primaryTop))
         }
     }
 
