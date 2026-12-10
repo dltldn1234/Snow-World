@@ -382,4 +382,24 @@ final class SnowSimulationTests: XCTestCase {
         XCTAssertEqual(ball.support, "window")
         XCTAssertEqual(ball.position.x, 500, accuracy: 1)
     }
+
+    func testClosingAnAwayWindowRemovesOnlyWhatStoodOnIt() {
+        let simulation = simulationWithBalls([])
+        run(simulation, seconds: 0.1, surfaces: [surface(y: 300)] + dockAndGround)
+        simulation.snowmen = [Snowman(id: 1, position: CGPoint(x: 300, y: 300), radius: 24, support: "window")]
+        var stacked = Snowball(id: 102, position: CGPoint(x: 500, y: 350), radius: 14)
+        stacked.restsOn = 101
+        simulation.balls = [
+            Snowball(id: 101, position: CGPoint(x: 500, y: 320), radius: 20, support: "window"),
+            stacked,
+            Snowball(id: 103, position: CGPoint(x: 700, y: 500), radius: 20)
+        ]
+        var away = surface(y: 300)
+        away.isAway = true
+        simulation.step(1.0 / 60, surfaces: [away] + dockAndGround)
+        XCTAssertEqual(simulation.balls.count, 3)
+        simulation.step(1.0 / 60, surfaces: dockAndGround)
+        XCTAssertEqual(simulation.balls.map(\.id), [103])
+        XCTAssertTrue(simulation.snowmen.isEmpty)
+    }
 }
