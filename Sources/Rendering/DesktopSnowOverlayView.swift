@@ -21,7 +21,16 @@ struct DesktopSnowOverlayView: View {
 
     var body: some View {
         ZStack {
-            if showsEvents { SantaSleighView(isEnabled: settings.santaEventEnabled, isInView: isInView, windows: { simulation.windows }) }
+            if showsEvents {
+                SantaSleighView(
+                    isEnabled: settings.santaEventEnabled, isInView: isInView, windows: { simulation.windows },
+                    dropGift: { place in
+                        // Without the mouse there would be no way to open it.
+                        guard settings.desktopInteractionModeEnabled else { return false }
+                        return simulation.dropGift(at: CGPoint(x: place.x * screenSize.width, y: (1 - place.y) * screenSize.height - 70))
+                    }
+                )
+            }
             SnowLayer(
                 simulation: simulation, settings: settings, surfaces: surfaces,
                 isInView: isInView, rollsSnow: settings.desktopInteractionModeEnabled,

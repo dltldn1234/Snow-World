@@ -14,7 +14,7 @@ extension SnowSimulation {
 
     /// Whether a press here would pick something up or start a ball from settled snow.
     func canGrab(at point: CGPoint) -> Bool {
-        snowman(at: point) != nil || ball(at: point) != nil || rollablePile(at: point) != nil
+        gift(at: point) != nil || snowman(at: point) != nil || ball(at: point) != nil || rollablePile(at: point) != nil
     }
 
     private func snowman(at point: CGPoint) -> Int? {
@@ -54,6 +54,7 @@ extension SnowSimulation {
         let removed = Set(balls.filter { base(of: $0) == id && $0.id != heldBall }.map(\.id))
         balls.removeAll { removed.contains($0.id) }
         snowmen.removeAll { $0.support == id && $0.id != heldSnowman }
+        gifts.removeAll { $0.support == id }
     }
 
     /// Keeps things in place on a window that moved while it was out of sight.
@@ -62,6 +63,7 @@ extension SnowSimulation {
         let moved = Set(balls.filter { base(of: $0) == id }.map(\.id))
         for index in balls.indices where moved.contains(balls[index].id) { balls[index].position.x += distance }
         for index in snowmen.indices where snowmen[index].support == id { snowmen[index].position.x += distance }
+        for index in gifts.indices where gifts[index].support == id { gifts[index].position.x += distance }
     }
 
     private func rollablePile(at point: CGPoint) -> String? {
@@ -78,6 +80,10 @@ extension SnowSimulation {
     }
 
     private func grab(at point: CGPoint) {
+        if let index = gift(at: point) {
+            gifts[index].opening = 0
+            return
+        }
         if let index = snowman(at: point) {
             heldSnowman = snowmen[index].id
             grabOffset = CGVector(dx: snowmen[index].position.x - point.x, dy: snowmen[index].position.y - point.y)
@@ -126,6 +132,7 @@ extension SnowSimulation {
         updateBalls(dt)
         separateBalls()
         bringStacksToLife()
+        updateGifts(dt)
         updateCharacters(dt)
         updateSnowmen(dt)
         // Only those in plain sight and standing still chat, so nobody seems to talk to thin air.
@@ -180,7 +187,7 @@ extension SnowSimulation {
     }
 
     /// How far a surface carried what stands on it; resizing moves an edge, not the contents.
-    private func drift(of pile: SnowPile) -> CGFloat {
+    func drift(of pile: SnowPile) -> CGFloat {
         guard abs(pile.surface.width - pile.previousSurface.width) < 0.5 else { return 0 }
         return pile.surface.start.x - pile.previousSurface.start.x
     }
@@ -282,7 +289,7 @@ extension SnowSimulation {
     }
 
     /// Heavy things press partway into the snow.
-    private func floor(of pile: SnowPile, at x: CGFloat) -> CGFloat {
+    func floor(of pile: SnowPile, at x: CGFloat) -> CGFloat {
         pile.surface.baseline(at: x) + pile.depths[pile.cell(at: x)] * 0.3
     }
 
@@ -365,8 +372,6 @@ extension SnowSimulation {
                   let support = bottom.support, let pile = piles[support] else { continue }
             let parts = [top.id, middle.id, bottom.id]
             balls.removeAll { parts.contains($0.id) }
-            if snowmen.filter({ $0.character == nil }).count >= Self.maxSnowmen,
-               let oldest = snowmen.firstIndex(where: { $0.character == nil }) { snowmen.remove(at: oldest) }
             nextBodyID += 1
             let radius = min(max(max(bottom.radius, middle.radius, top.radius), 18), 34)
             var snowman = Snowman(
@@ -374,14 +379,21 @@ extension SnowSimulation {
                 radius: radius, support: support
             )
             snowman.say(pick(SnowmanChat.births))
-            snowmen.append(snowman)
-            chat.snowmanArrived(snowman.id)
-            for step in 0..<26 {
-                let angle = CGFloat(step) / 26 * 2 * .pi
-                let center = CGPoint(x: snowman.position.x, y: snowman.position.y + snowman.height * 0.5)
-                dropClump(at: center, velocity: CGVector(dx: cos(angle) * value(140, 260), dy: sin(angle) * 200 + 160), radius: value(1.5, 3))
-            }
+            welcome(snowman)
             return
+        }
+    }
+
+    /// Adds a snowman in a burst of snow. The oldest makes room if there are too many.
+    func welcome(_ snowman: Snowman) {
+        if snowmen.filter({ $0.character == nil }).count >= Self.maxSnowmen,
+           let oldest = snowmen.firstIndex(where: { $0.character == nil && $0.id != heldSnowman }) { snowmen.remove(at: oldest) }
+        snowmen.append(snowman)
+        chat.snowmanArrived(snowman.id)
+        for step in 0..<26 {
+            let angle = CGFloat(step) / 26 * 2 * .pi
+            let center = CGPoint(x: snowman.position.x, y: snowman.position.y + snowman.height * 0.5)
+            dropClump(at: center, velocity: CGVector(dx: cos(angle) * value(140, 260), dy: sin(angle) * 200 + 160), radius: value(1.5, 3))
         }
     }
 
@@ -415,7 +427,8 @@ extension SnowSimulation {
                     snowman.support = id
                     snowman.passing = nil
                     snowman.velocity = .zero
-                    if impact > 150 { snowman.say(pick(SnowmanChat.landed)) }
+                    // One that just hopped out of a present is still introducing itself.
+                    if impact > 150, snowman.age > 1 { snowman.say(pick(SnowmanChat.landed)) }
                     if snowman.character != nil, impact > 400 { plop(&snowman, on: id) }
                 }
             }
@@ -462,6 +475,10 @@ extension SnowSimulation {
             snowmen[index].passing = id
             snowmen[index].velocity = .zero
         }
+        for index in gifts.indices where gifts[index].support == id {
+            gifts[index].support = nil
+            gifts[index].passing = id
+        }
     }
 
     /// A hard shake throws off whatever stands on the window, too.
@@ -476,6 +493,11 @@ extension SnowSimulation {
             snowmen[index].passing = id
             snowmen[index].velocity = CGVector(dx: direction * value(80, 260), dy: value(200, 340))
             snowmen[index].say(pick(SnowmanChat.tossed))
+        }
+        for index in gifts.indices where gifts[index].support == id {
+            gifts[index].support = nil
+            gifts[index].passing = id
+            gifts[index].velocity = CGVector(dx: direction * value(80, 260), dy: value(200, 340))
         }
     }
 

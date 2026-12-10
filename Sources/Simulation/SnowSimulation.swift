@@ -121,7 +121,7 @@ final class SnowSimulation {
     var intensity: CGFloat = 0.72
     var isSnowing = true
     var accumulates = true {
-        didSet { if !accumulates { piles.removeAll(); dormant.removeAll(); slabs.removeAll(); balls.removeAll(); snowmen.removeAll() } }
+        didSet { if !accumulates { piles.removeAll(); dormant.removeAll(); slabs.removeAll(); balls.removeAll(); snowmen.removeAll(); gifts.removeAll() } }
     }
 
     private(set) var particles: [SnowParticle] = []
@@ -133,6 +133,7 @@ final class SnowSimulation {
     // Used by the snowball extension.
     var balls: [Snowball] = []
     var snowmen: [Snowman] = []
+    var gifts: [Gift] = []
     /// Characters that should be out and about.
     var characters: [SnowCharacter] = []
     var chat = SnowmanChat()
@@ -173,6 +174,7 @@ final class SnowSimulation {
         !slabs.isEmpty || clumpCount > 8
             || balls.contains { $0.velocity.dx != 0 || ($0.support == nil && $0.restsOn == nil) }
             || snowmen.contains { $0.support == nil }
+            || gifts.contains { $0.support == nil || $0.opening != nil }
     }
 
     func step(_ elapsed: TimeInterval, surfaces: [SnowSurface]) {
