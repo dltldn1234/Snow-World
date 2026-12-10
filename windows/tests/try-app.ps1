@@ -115,11 +115,20 @@ if ($settings -eq [IntPtr]::Zero) { throw 'The settings window did not open.' }
 # The winter wallpaper and back, pressing the buttons twice as an impatient user would.
 function Get-Wallpaper { (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper }
 $before = Get-Wallpaper
+$wallpapers = Join-Path $env:APPDATA 'Snow World\wallpaper.json'
 Press $settings 12; Press $settings 12; Save-Picture '5b-winter'
 Write-Host "Wallpaper: '$before' -> '$(Get-Wallpaper)'"
 if ((Get-Wallpaper) -notlike '*winter-night.jpg') { throw 'The winter wallpaper was not applied.' }
 Press $settings 13; Save-Picture '5c-restored'
 if ((Get-Wallpaper) -ne $before) { throw "The old wallpaper did not come back: '$(Get-Wallpaper)'" }
+# With only the copy of Windows itself to go back to, which the winter picture has replaced by then.
+Press $settings 12
+$saved = Get-Content -Raw -Encoding UTF8 $wallpapers | ConvertFrom-Json
+$saved.screens[0].picture = Join-Path $env:APPDATA 'Microsoft\Windows\Themes\TranscodedWallpaper'
+[IO.File]::WriteAllText($wallpapers, ($saved | ConvertTo-Json -Depth 5))
+Press $settings 13
+if ((Get-Wallpaper) -notlike '*previous-wallpaper-0.jpg') { throw "Went back to '$(Get-Wallpaper)'" }
+Write-Host 'Wallpaper: came back both ways'
 [Desk]::PostMessage($settings, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 
 # The first present lies at a tenth of the width, on the taskbar.
