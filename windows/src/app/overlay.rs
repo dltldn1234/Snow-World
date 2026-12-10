@@ -112,7 +112,9 @@ impl Screen {
         })
     }
 
-    fn set_shown(&mut self, is_shown: bool) {
+    /// Returns whether it was just hidden.
+    fn set_shown(&mut self, is_shown: bool) -> bool {
+        let was_shown = self.is_shown;
         if self.is_shown != is_shown {
             self.is_shown = is_shown;
             unsafe {
@@ -121,8 +123,11 @@ impl Screen {
             if !is_shown {
                 self.take_clicks(false);
                 self.simulation.pointer = None;
+                // A full-screen picture is a lot of memory to keep for a screen nobody sees; it is quick to make again.
+                self.graphics = None;
             }
         }
+        was_shown && !is_shown
     }
 
     /// The window takes clicks only while the pointer is on something to grab; all others pass through.
@@ -333,9 +338,10 @@ impl Stage {
         };
 
         let mut pace = Pace::Idle;
+        let mut was_hidden = false;
         for screen in &mut self.screens {
             let is_shown = settings.desktop_overlay_enabled && !desktop::is_full_screen(&screen.monitor, &windows);
-            screen.set_shown(is_shown);
+            was_hidden |= screen.set_shown(is_shown);
             if !is_shown {
                 continue;
             }
@@ -368,6 +374,9 @@ impl Stage {
             screen.draw(gpu, model)?;
         }
 
+        if was_hidden {
+            gpu.trim();
+        }
         let Some(main) = self.screens.iter().find(|s| s.monitor.is_primary) else { return Ok(pace) };
         if self.panel.is_none() {
             let window = create_window(WINDOW_EX_STYLE(0), RECT { right: 10, bottom: 10, ..Default::default() })?;

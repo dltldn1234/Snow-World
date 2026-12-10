@@ -21,6 +21,8 @@ public static class Desk {
 }
 '@
 [Desk]::SetProcessDPIAware() | Out-Null
+# As large as a laptop screen like the LG gram, if the virtual display allows it.
+try { Set-DisplayResolution -Width 2560 -Height 1600 -Force -ErrorAction Stop; Start-Sleep 3 } catch { Write-Host "Resolution unchanged: $_" }
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "Screen: $screen"
 
@@ -34,7 +36,18 @@ function Save-Picture($name) {
 function Show-Load($process, $what) {
     $process.Refresh(); $before = $process.TotalProcessorTime; Start-Sleep 5; $process.Refresh()
     $seconds = ($process.TotalProcessorTime - $before).TotalSeconds
-    Write-Host ("{0}: {1:P0} of one core, {2:N0} MB" -f $what, ($seconds / 5), ($process.WorkingSet64 / 1MB))
+    Write-Host ("{0}: {1:P0} of one core, {2:N0} MB in use, {3:N0} MB private" -f $what, ($seconds / 5), ($process.WorkingSet64 / 1MB), ($process.PrivateMemorySize64 / 1MB))
+    Show-Graphics $process
+}
+# What the process holds on the graphics card, or in shared memory on a laptop without one.
+function Show-Graphics($process) {
+    try {
+        $samples = (Get-Counter "\GPU Process Memory(pid_$($process.Id)_*)\*" -ErrorAction Stop).CounterSamples
+        foreach ($kind in 'dedicated usage', 'shared usage') {
+            $sum = ($samples | Where-Object Path -like "*\$kind" | Measure-Object CookedValue -Sum).Sum
+            Write-Host ("  graphics, {0}: {1:N0} MB" -f $kind, ($sum / 1MB))
+        }
+    } catch { Write-Host "  graphics memory unknown: $_" }
 }
 function Click($x, $y) {
     [Desk]::SetCursorPos($x, $y) | Out-Null
@@ -76,7 +89,8 @@ $notepad = (Get-Process notepad | Where-Object MainWindowHandle -ne 0 | Select-O
 $process = Start-Process $App -ArgumentList '--demo' -PassThru
 Start-Sleep 5; Save-Picture '1-snow'
 Start-Sleep 4; Save-Picture '2-santa'
-Show-Load $process 'Snowing, drawn without a graphics card'
+Show-Load $process 'With Santa'
+Show-Load $process 'Snowing'
 
 Click 8 ([int]($screen.Height / 2))
 Start-Sleep 1; Save-Picture '3-panel'
@@ -132,6 +146,13 @@ $saved.screens[0].picture = Join-Path $env:APPDATA 'Microsoft\Windows\Themes\Tra
 Press $settings 13; Save-Picture '5e-restored'
 if ((Get-Wallpaper) -notlike '*previous-wallpaper-0.jpg') { throw "Went back to '$(Get-Wallpaper)'" }
 Write-Host 'Wallpaper: came back both ways'
+
+# Hidden, as under a full-screen app, and back.
+Press $settings 104
+Start-Sleep 2; Show-Load $process 'Hidden'
+Press $settings 104
+Start-Sleep 2; Save-Picture '5f-shown-again'
+Show-Load $process 'Shown again'
 [Desk]::PostMessage($settings, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 
 # The first present lies at a tenth of the width, on the taskbar.

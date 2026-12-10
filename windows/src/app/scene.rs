@@ -236,8 +236,31 @@ impl Scene {
 
     fn draw_santa(&self, p: &mut Painter, flight: &Flight, sim: &Simulation) -> Result<()> {
         let (width, height) = (sim.width, sim.height);
-        p.behind(Rect::new(0.0, 0.0, width, height), &sim.windows, |p| {
-            for sparkle in flight.sparkles(width, height) {
+        let sparkles = flight.sparkles(width, height);
+        // Only around the sleigh and its trail: a layer the size of the screen costs as much memory as the screen.
+        let reach = Flight::sleigh_width(width) * 0.6;
+        let mut space = Rect { left: f64::MAX, bottom: f64::MAX, right: f64::MIN, top: f64::MIN };
+        let mut include = |at: Point, margin: f64| {
+            space.left = space.left.min(at.x - margin);
+            space.right = space.right.max(at.x + margin);
+            space.bottom = space.bottom.min(at.y - margin);
+            space.top = space.top.max(at.y + margin);
+        };
+        if flight.time <= santa::DURATION {
+            include(flight.position(flight.time, width, height), reach);
+        }
+        for sparkle in &sparkles {
+            include(sparkle.position, sparkle.radius * 2.0 + 2.0);
+        }
+        space.left = space.left.max(0.0);
+        space.bottom = space.bottom.max(0.0);
+        space.right = space.right.min(width);
+        space.top = space.top.min(height);
+        if space.left >= space.right || space.bottom >= space.top {
+            return Ok(());
+        }
+        p.behind(space, &sim.windows, |p| {
+            for sparkle in sparkles {
                 let [r, g, b, _] = if sparkle.is_gold { rgb(1.0, 0.88, 0.62) } else { rgb(0.9, 0.96, 1.0) };
                 let radius = sparkle.radius;
                 p.ellipse(sparkle.position, radius * 2.0, radius * 2.0, [r, g, b, sparkle.glow as f32]);
