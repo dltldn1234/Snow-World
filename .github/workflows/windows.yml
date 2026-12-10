@@ -1,0 +1,37 @@
+name: Windows
+
+on:
+  push:
+    branches: [dev]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: cargo test --release --locked
+      - name: Build
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnowWorld-Windows
+          path: windows/target/x86_64-pc-windows-msvc/release/SnowWorld.exe
+      - name: Try the app
+        shell: powershell
+        run: ./tests/try-app.ps1 -App target/x86_64-pc-windows-msvc/release/SnowWorld.exe -Out pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: windows/pictures

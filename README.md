@@ -1,43 +1,113 @@
-# Snow-World
+<p align="center">
+  <img src="docs/images/banner.svg" alt="Snow World: 창 위에 눈이 쌓이고, 눈사람이 말을 거는 겨울 바탕화면" width="100%">
+</p>
 
-macOS용 인터랙티브 겨울 데스크탑 프로젝트입니다. SwiftUI로 구성하며 서버, 계정, 원격 분석 없이 Mac 안에서 동작하는 것을 목표로 합니다.
+<p align="center">
+  <a href="https://github.com/dltldn1234/Snow-World/actions/workflows/windows.yml"><img src="https://github.com/dltldn1234/Snow-World/actions/workflows/windows.yml/badge.svg?branch=dev" alt="Windows 빌드 상태"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-0C447C?logo=apple&logoColor=white" alt="macOS 13 이상">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-185FA5" alt="Windows 10, 11">
+  <img src="https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white" alt="Swift">
+  <img src="https://img.shields.io/badge/Rust-Direct2D-6b4a3a?logo=rust&logoColor=white" alt="Rust">
+</p>
 
-## 현재 구현
+<p align="center">
+  <a href="#-무엇을-할-수-있나요">기능</a> ·
+  <a href="#-macos">macOS</a> ·
+  <a href="#-windows">Windows</a> ·
+  <a href="#-두-버전의-차이">차이</a> ·
+  <a href="#-개인정보">개인정보</a> ·
+  <a href="#-함께-만들기">함께 만들기</a>
+</p>
 
-- 창 없이 메뉴 막대에서 실행되는 백그라운드 앱. `Applications` 폴더에 설치하면 로그인 시 자동 실행
-- 눈송이가 떨어져 닿은 자리에 쌓이는 물리 기반 적설: 창 윗면, Dock, 바탕화면 아이콘과 위젯, 화면 바닥. 겹쳐 있는 창에도 고르게 쌓임
-- 창을 옮기면 눈이 함께 움직이고, 좌우로 세게 흔들면 털려서 아래로 떨어짐
-- 창, Dock, 아이콘, 바닥의 눈을 누른 채 쓸면 눈덩이가 굴러가며 커짐
-- 눈덩이 세 개를 쌓으면 눈사람이 되고, 눈사람끼리 말풍선으로 대화함(앱에 든 대사만 사용)
-- 내리는 눈, 서 있는 눈사람, 말풍선, 산타는 사용 중인 창을 덮지 않고 창 뒤로 지나감. 눈덩이를 누른 채 창 아래로 끌면 창을 지나 내려가고, 놓으면 창 앞으로 떨어짐
-- 눈덩이와 눈사람은 높은 곳에서 떨어지거나 화면 가장자리에 세게 부딪히면 부서지고, 파편은 다시 눈으로 쌓임
-- 전체 화면 앱을 쓰는 동안 눈을 숨기고 멈춤
-- 가끔 하늘을 가로지르는 산타 썰매. 낙하산에 매단 선물을 떨구고 가며, 내려앉은 선물을 클릭하면 눈사람이 튀어나옴
-- 화면 왼쪽 가장자리의 손잡이를 누르면 나오는 사이드 패널. 버튼으로 내 캐릭터 창과 눈 설정 창을 엶
-- 사이드 패널이나 메뉴 막대의 **내 캐릭터**에서 이미지를 추가하면 그 캐릭터가 눈 위를 걸어 다니고, 눈사람과 대화하고, 마우스로 집어 옮길 수 있음. 배경은 자동으로 지우고, 이미지는 `~/Library/Application Support/Snow World/Characters`에만 저장함
-- 4K 겨울 배경화면 적용, 눈사람을 만들 수 있는 미리보기 창
+Snow World는 평소 쓰는 바탕화면에 겨울을 데려오는 앱입니다. 눈이 열어 둔 창 위에 쌓이고, 창을 흔들면 털려 떨어집니다. 눈을 굴려 눈사람을 만들면 눈사람끼리 이야기를 나눕니다.
 
-오버레이는 클릭을 통과시키며, 커서가 굴릴 수 있는 눈, 눈덩이, 눈사람, 선물 위에 있을 때만 클릭을 받습니다. Dock, 창, 위젯에는 권한 없이도 눈이 쌓입니다. 바탕화면 폴더와 파일에 쌓이게 하려면 손쉬운 사용 권한이 필요합니다.
+## ❄️ 무엇을 할 수 있나요
 
-배경 에셋은 3840×2160으로 제공됩니다. 현재는 1672×941 생성 이미지를 고품질 리사이즈한 버전입니다.
+| | |
+|---|---|
+| 🌨️ **쌓이는 눈** | 창 윗면, Dock이나 작업 표시줄, 바탕화면 아이콘, 화면 바닥에 눈이 쌓입니다. 창을 옮기면 눈도 따라오고, 세게 흔들면 털립니다. |
+| ☃️ **눈사람 만들기** | 쌓인 눈을 누른 채 쓸면 눈덩이가 굴러가며 커집니다. 세 개를 쌓으면 눈사람이 되고, 높은 데서 떨어뜨리면 부서집니다. |
+| 💬 **눈사람의 대화** | 눈사람이 둘 이상이면 말풍선으로 수다를 떱니다. |
+| 🎅 **산타와 선물** | 가끔 산타가 지나가며 낙하산 선물을 떨어뜨립니다. 선물을 클릭하면 눈사람이 튀어나옵니다. |
+| 🐰 **내 캐릭터** | 좋아하는 이미지를 넣으면 눈 위를 걸어 다니고, 마우스로 집어 옮길 수 있습니다. 이름과 말투를 정하거나 "우라!"처럼 직접 쓴 대사만 말하게 할 수도 있습니다. |
+| 📌 **사이드 패널** | 화면 왼쪽 손잡이를 누르면 내 캐릭터와 눈 설정을 열 수 있습니다. |
 
-> Xcode 27.2에서 빌드하고 단일 디스플레이 Mac에서 배경화면 적용과 창 위 적설을 확인했습니다. 다중 디스플레이와 접근성 권한을 켠 상태의 Dock·아이콘 인식은 아직 검증하지 못했습니다.
+눈은 사용 중인 창 뒤로 내리고, 눈이 없는 곳의 클릭은 그대로 아래 앱에 전달됩니다. 전체 화면 앱을 쓰는 동안에는 눈이 숨습니다.
 
-## 시작하기
+## 🍎 macOS
 
-1. macOS에 Xcode와 Tuist를 준비합니다.
-2. 저장소 루트에서 `tuist generate`를 실행합니다.
-3. 생성된 `SnowWorld.xcworkspace`를 열어 `SnowWorld` 스킴을 실행합니다.
+**필요한 것:** macOS 13 이상, Xcode, [Tuist](https://tuist.dev)
 
 ```sh
+git clone https://github.com/dltldn1234/Snow-World.git
+cd Snow-World
 tuist generate
-open SnowWorld.xcworkspace
 ```
 
-자세한 작업 범위와 다음 구현 단계는 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)를 참고하세요.
+열린 Xcode에서 `SnowWorld` 스킴을 실행하면 메뉴 막대에 눈송이 아이콘이 생깁니다. 앱을 `응용 프로그램` 폴더에 넣으면 로그인할 때 자동으로 실행됩니다.
 
-## 데스크탑 오버레이
+- **권한:** 창, Dock, 위젯에는 권한 없이도 눈이 쌓입니다. 바탕화면 폴더와 파일에도 쌓이게 하려면 시스템 설정의 **개인정보 보호 및 보안 > 손쉬운 사용**에서 Snow World를 허용하세요.
+- **캐릭터 저장 위치:** `~/Library/Application Support/Snow World/Characters`
+- **확인한 환경:** 디스플레이가 하나인 Mac. 여러 디스플레이에서는 아직 확인하지 못했습니다.
 
-앱 설정에서 **실제 데스크탑에 표시**를 켜면 연결된 모니터마다 투명 패널을 표시합니다. **마우스로 눈 만지기**를 켜 두면 눈을 굴리고 쌓을 수 있으며, 눈이 없는 곳의 클릭은 그대로 아래 앱에 전달됩니다.
+## 🪟 Windows
 
-Finder 아이콘 표면을 읽으려면 **접근성 권한 요청**을 누른 다음 macOS 시스템 설정의 개인정보 보호 및 보안 > 손쉬운 사용에서 Snow World를 허용해야 합니다. 화면 이미지를 캡처하지 않고, 창 위치 메타데이터와 접근성 프레임만 사용합니다. 창 경계 좌표와 Finder 아이콘 탐색은 기기/OS별 차이가 있어 macOS에서 실기기 확인이 필요합니다.
+<p align="center">
+  <img src="docs/images/windows.png" alt="Windows 11에서 메모장과 작업 표시줄에 눈이 쌓이고, 산타가 지나가고, 눈사람과 캐릭터가 서 있는 화면" width="720">
+</p>
+
+**필요한 것:** 64비트 Windows 10 또는 11. 빌드하려면 [Rust](https://rustup.rs)와 Visual Studio Build Tools(C++)도 필요합니다.
+
+```powershell
+git clone https://github.com/dltldn1234/Snow-World.git
+cd Snow-World\windows
+cargo run --release
+```
+
+실행 파일은 `target\release\SnowWorld.exe` 하나이고, 설치 없이 실행됩니다. 직접 빌드하지 않으려면 GitHub에 로그인한 뒤 [Windows 작업](https://github.com/dltldn1234/Snow-World/actions/workflows/windows.yml?query=is%3Asuccess)에서 최근 실행을 열고 `SnowWorld-Windows`를 내려받으세요.
+
+- **처음 실행할 때:** 서명하지 않은 앱이라 "Windows의 PC 보호" 창이 뜰 수 있습니다. 이 저장소에서 받은 파일이 맞다면 **추가 정보 > 실행**을 누르세요.
+- **끄기와 설정:** 작업 표시줄 오른쪽의 눈송이 아이콘을 클릭하세요. Windows를 켤 때 자동으로 실행하는 설정은 **눈 설정**에 있고, 기본은 꺼져 있습니다.
+- **노트북:** 배터리를 쓰는 동안 움직임이 적으면 화면을 덜 자주 그려 전력을 아낍니다.
+- **캐릭터 저장 위치:** `%APPDATA%\Snow World\Characters`
+- **확인한 환경:** GitHub Actions의 Windows 가상 컴퓨터. LG 그램을 포함한 실제 노트북에서는 아직 확인하지 못했습니다.
+
+## 🧣 두 버전의 차이
+
+| | macOS | Windows |
+|---|:---:|:---:|
+| 눈, 눈덩이, 눈사람과 대화 | ✅ | ✅ |
+| 산타와 선물 | ✅ | ✅ |
+| 내 캐릭터, 사이드 패널 | ✅ | ✅ |
+| 캐릭터의 단색 배경 지우기 | ✅ | ✅ |
+| 사진에서 인물이나 사물만 오려내기 | ✅ (macOS 14 이상) | ❌ |
+| 바탕화면 위젯에 눈 쌓기 | ✅ | ❌ |
+| 겨울 배경화면, 미리보기 창 | ✅ | ❌ |
+
+## 🔒 개인정보
+
+서버도, 계정도, 사용 기록 수집도 없습니다. 화면을 촬영하지 않고 창과 아이콘의 위치만 읽습니다. 대사는 앱에 들어 있거나 직접 쓴 문장이고, 추가한 이미지와 대사는 내 컴퓨터에만 저장됩니다.
+
+## 🛠️ 함께 만들기
+
+버그와 아이디어는 [이슈](https://github.com/dltldn1234/Snow-World/issues)로 알려 주세요. 코드를 고칠 때는 `dev`에서 브랜치를 만들고 `dev`로 풀 리퀘스트를 보내 주세요.
+
+```text
+Sources/            macOS 앱 (SwiftUI, Core Animation)
+├─ Simulation/      화면과 무관한 눈, 눈덩이, 눈사람의 움직임
+├─ Rendering/       그리기
+└─ ScreenTopology/  창, Dock, 아이콘 위치 찾기
+Tests/              macOS 시뮬레이션 테스트
+windows/            Windows 앱 (Rust, Direct2D)
+├─ src/sim/         macOS의 Simulation을 옮긴 코드
+└─ src/app/         창 찾기, 그리기, 패널, 설정 창
+```
+
+| | 테스트 |
+|---|---|
+| macOS | `xcodebuild test -workspace SnowWorld.xcworkspace -scheme SnowSimulationTests` |
+| Windows | `cd windows` 후 `cargo test` (움직임 테스트는 macOS에서도 실행됩니다) |
+
+앞으로의 계획은 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)에 있습니다.
+
+<p align="center">☃️ 따뜻한 겨울 보내세요 ☃️</p>
