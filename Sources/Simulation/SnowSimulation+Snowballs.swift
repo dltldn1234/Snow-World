@@ -50,7 +50,9 @@ extension SnowSimulation {
     }
 
     func removeBodies(on id: String) {
-        balls.removeAll { base(of: $0) == id && $0.id != heldBall }
+        // Found first: looking up a stack reads `balls`, which must not happen while removing from it.
+        let removed = Set(balls.filter { base(of: $0) == id && $0.id != heldBall }.map(\.id))
+        balls.removeAll { removed.contains($0.id) }
         snowmen.removeAll { $0.support == id && $0.id != heldSnowman }
     }
 
