@@ -52,6 +52,10 @@ tuist generate
 
 ## 🪟 Windows
 
+<p align="center">
+  <img src="docs/images/windows.png" alt="Windows 11에서 메모장과 작업 표시줄에 눈이 쌓이고, 산타가 지나가고, 눈사람과 캐릭터가 서 있는 화면" width="720">
+</p>
+
 **필요한 것:** 64비트 Windows 10 또는 11. 빌드하려면 [Rust](https://rustup.rs)와 Visual Studio Build Tools(C++)도 필요합니다.
 
 ```powershell
