@@ -13,14 +13,21 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: windows
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: windows-${{ hashFiles('windows/Cargo.lock', 'windows/Cargo.toml') }}
+      # The same target as the build, so that the libraries are compiled only once.
       - name: Test
-        run: cargo test --release --locked
+        run: cargo test --release --locked --target x86_64-pc-windows-msvc
       - name: Build
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - uses: actions/upload-artifact@v4
