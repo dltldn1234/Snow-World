@@ -1,0 +1,57 @@
+name: macOS
+
+on:
+  push:
+    branches: [dev]
+    paths: ["Sources/**", "Resources/**", "Config/**", "Tests/**", "Project.swift", ".github/workflows/macos.yml", ".github/scripts/build-macos.sh"]
+  pull_request:
+    paths: ["Sources/**", "Resources/**", "Config/**", "Tests/**", "Project.swift", ".github/workflows/macos.yml", ".github/scripts/build-macos.sh"]
+  # Adds SnowWorld.zip to every published release, next to the Windows app.
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tuist
+        run: brew install --cask tuist
+      - name: Test
+        run: |
+          tuist generate --no-open
+          xcodebuild test -workspace SnowWorld.xcworkspace -scheme SnowSimulationTests -destination 'platform=macOS' \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= -quiet
+      - name: Build
+        run: .github/scripts/build-macos.sh out
+      - name: Try the app
+        run: |
+          ditto -x -k out/SnowWorld.zip tried
+          open tried/SnowWorld.app
+          sleep 10
+          pgrep -x SnowWorld
+          pkill -x SnowWorld
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnowWorld-macOS
+          path: out/SnowWorld.zip
+
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SnowWorld-macOS
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" SnowWorld.zip --clobber --repo "${{ github.repository }}"
