@@ -54,6 +54,18 @@ fn is_ours(path: &str) -> bool {
     path.eq_ignore_ascii_case(&picture().to_string_lossy())
 }
 
+/// Windows keeps its own copy of the current picture there and replaces it with every change.
+fn is_temporary(path: &str) -> bool {
+    path.to_lowercase().contains("\\microsoft\\windows\\themes\\")
+}
+
+impl Screen {
+    fn file(&self) -> Option<PathBuf> {
+        let original = PathBuf::from(&self.picture);
+        if original.exists() && !is_temporary(&self.picture) { Some(original) } else { self.copy.clone() }
+    }
+}
+
 fn take(text: PWSTR) -> String {
     unsafe {
         let result = if text.is_null() { String::new() } else { text.to_string().unwrap_or_default() };
@@ -106,7 +118,7 @@ pub fn apply() -> Result<(), Box<dyn Error>> {
         }
         let mut copy = None;
         if !path.is_empty() {
-            let kind = Path::new(&path).extension().unwrap_or_default().to_string_lossy().into_owned();
+            let kind = Path::new(&path).extension().map_or("jpg".into(), |e| e.to_string_lossy().into_owned());
             let file = super::folder().join(format!("previous-wallpaper-{index}.{kind}"));
             copy = fs::copy(&path, &file).is_ok().then_some(file);
         }
@@ -132,16 +144,23 @@ pub fn restore() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         desktop.SetPosition(DESKTOP_WALLPAPER_POSITION(previous.position))?;
-        for (id, path) in screens(&desktop)? {
-            // The user may have chosen something else for this display since.
-            if !is_ours(&path) {
-                continue;
-            }
+        let shown = screens(&desktop)?;
+        let mut changes = vec![];
+        // The user may have chosen something else for a display since.
+        for (id, _) in shown.iter().filter(|(_, path)| is_ours(path)) {
             // A display that was not there before gets what the others had.
-            let known = previous.screens.iter().find(|s| s.id == id && !s.picture.is_empty());
+            let known = previous.screens.iter().find(|s| s.id == *id && !s.picture.is_empty());
             let Some(screen) = known.or_else(|| previous.screens.iter().find(|s| !s.picture.is_empty())) else { continue };
-            let original = PathBuf::from(&screen.picture);
-            let file = if original.exists() { original } else { screen.copy.clone().ok_or("the old picture is gone")? };
+            changes.push((id, screen.file().ok_or("the old picture is gone")?));
+        }
+        // One picture for all is also what new displays will get.
+        if changes.len() == shown.len() && changes.iter().all(|(_, file)| *file == changes[0].1) {
+            if let Some((_, file)) = changes.first() {
+                desktop.SetWallpaper(PCWSTR::null(), &HSTRING::from(file.as_path()))?;
+            }
+            return Ok(());
+        }
+        for (id, file) in changes {
             desktop.SetWallpaper(&HSTRING::from(id), &HSTRING::from(file.as_path()))?;
         }
     }
