@@ -1,17 +1,22 @@
-use super::{lines, Random, Snowman};
+use super::{
+    lines,
+    voice::{self, Moment, Tone, ToneLine},
+    Random, Snowman,
+};
 use std::collections::BTreeSet;
 
 /// Short written exchanges between snowmen. Everything is local; nothing is generated or sent anywhere.
 pub struct Chat {
     pub is_talking: bool,
     speakers: [u32; 2],
-    lines: &'static [&'static str],
+    lines: Vec<ToneLine>,
     next_line: usize,
     wait: f64,
     newcomer: Option<u32>,
     /// Shuffled indices still to be used, so that nothing repeats too soon.
     dialogues: Vec<usize>,
     character_dialogues: Vec<usize>,
+    tone_dialogues: Vec<usize>,
     thoughts: Vec<usize>,
 }
 
@@ -20,12 +25,13 @@ impl Default for Chat {
         Chat {
             is_talking: false,
             speakers: [0; 2],
-            lines: &[],
+            lines: vec![],
             next_line: 0,
             wait: 2.5,
             newcomer: None,
             dialogues: vec![],
             character_dialogues: vec![],
+            tone_dialogues: vec![],
             thoughts: vec![],
         }
     }
@@ -39,6 +45,18 @@ fn draw(deck: &mut Vec<usize>, count: usize, random: &mut Random) -> usize {
         }
     }
     deck.pop().unwrap_or(0)
+}
+
+/// The same words whoever says them.
+fn plain(dialogue: &[&'static str]) -> Vec<ToneLine> {
+    dialogue.iter().map(|line| [*line; 4]).collect()
+}
+
+/// Fits around lines the user wrote: whoever has some says those instead.
+fn small_talk(random: &mut Random) -> Vec<ToneLine> {
+    let first = random.index(voice::REPLIES.len());
+    let second = (first + 1 + random.index(voice::REPLIES.len() - 1)) % voice::REPLIES.len();
+    vec![voice::OPENERS[random.index(voice::OPENERS.len())], voice::REPLIES[first], voice::REPLIES[second]]
 }
 
 impl Chat {
@@ -93,7 +111,13 @@ impl Chat {
                 .min_by(|a, b| distance(a).total_cmp(&distance(b)));
             if let Some(host) = host {
                 let speakers = [host.id, arrival.id];
-                let greeting = lines::GREETINGS[random.index(lines::GREETINGS.len())];
+                let greeting = if !host.own_lines().is_empty() {
+                    small_talk(random)
+                } else if host.tone() != Tone::Basic {
+                    voice::TONE_GREETINGS[random.index(voice::TONE_GREETINGS.len())].to_vec()
+                } else {
+                    plain(lines::GREETINGS[random.index(lines::GREETINGS.len())])
+                };
                 self.start(greeting, speakers, snowmen, random);
                 return;
             }
@@ -108,26 +132,32 @@ impl Chat {
             if let Some(snowman) = snowmen.iter_mut().find(|s| s.id == first) {
                 snowman.facing = 0.0;
                 let thought = if snowman.character.is_some() {
-                    random.pick(lines::CHARACTER_THOUGHTS)
+                    snowman.line(Moment::Thought, random)
                 } else {
-                    lines::THOUGHTS[draw(&mut self.thoughts, lines::THOUGHTS.len(), random)]
+                    lines::THOUGHTS[draw(&mut self.thoughts, lines::THOUGHTS.len(), random)].into()
                 };
-                snowman.say(thought);
+                snowman.say(&thought);
             }
             self.wait = random.value(8.0, 16.0);
             return;
         }
         let speakers = [first, others[random.index(others.len())]];
-        // Most snowman talk is about being made of snow.
-        let dialogue = if snowmen.iter().any(|s| speakers.contains(&s.id) && s.character.is_some()) {
-            lines::CHARACTER_DIALOGUES[draw(&mut self.character_dialogues, lines::CHARACTER_DIALOGUES.len(), random)]
+        let any = |test: fn(&Snowman) -> bool| snowmen.iter().any(|s| speakers.contains(&s.id) && test(s));
+        let dialogue = if any(|s| !s.own_lines().is_empty()) {
+            small_talk(random)
+        } else if any(|s| s.tone() != Tone::Basic) {
+            voice::TONE_DIALOGUES[draw(&mut self.tone_dialogues, voice::TONE_DIALOGUES.len(), random)].to_vec()
+        } else if any(|s| s.character.is_some()) {
+            let next = draw(&mut self.character_dialogues, lines::CHARACTER_DIALOGUES.len(), random);
+            plain(lines::CHARACTER_DIALOGUES[next])
         } else {
-            lines::DIALOGUES[draw(&mut self.dialogues, lines::DIALOGUES.len(), random)]
+            // Most snowman talk is about being made of snow.
+            plain(lines::DIALOGUES[draw(&mut self.dialogues, lines::DIALOGUES.len(), random)])
         };
         self.start(dialogue, speakers, snowmen, random);
     }
 
-    fn start(&mut self, dialogue: &'static [&'static str], speakers: [u32; 2], snowmen: &mut [Snowman], random: &mut Random) {
+    fn start(&mut self, dialogue: Vec<ToneLine>, speakers: [u32; 2], snowmen: &mut [Snowman], random: &mut Random) {
         self.speakers = speakers;
         self.lines = dialogue;
         self.next_line = 0;
@@ -149,10 +179,17 @@ impl Chat {
         let direction = if snowmen[listener].position.x >= snowmen[speaker].position.x { 1.0 } else { -1.0 };
         snowmen[listener].facing = -direction;
         snowmen[listener].is_listening = true;
+        let name = snowmen[listener].character.as_ref().map_or(String::new(), |c| c.name.clone());
         let speaker = &mut snowmen[speaker];
         speaker.facing = direction;
         speaker.is_listening = false;
-        speaker.say(line);
+        let text = speaker.own_line(random).unwrap_or_else(|| {
+            let (tone, text) = (speaker.tone(), line[speaker.tone() as usize]);
+            // Calls the other by name now and then, but not in every sentence.
+            let calls = self.next_line == 0 && !name.is_empty() && random.value(0.0, 1.0) < 0.5;
+            if calls { tone.address(&name) + text } else { text.into() }
+        });
+        speaker.say(&text);
         self.wait = speaker.speech.as_ref().map_or(2.0, |s| s.remaining) + 0.35;
         self.next_line += 1;
     }

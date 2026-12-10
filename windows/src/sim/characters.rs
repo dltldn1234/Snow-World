@@ -1,12 +1,19 @@
-use super::{lines, Simulation, Snowman, Surface};
+use super::{
+    voice::{Moment, Tone},
+    Simulation, Snowman, Surface,
+};
 use crate::geometry::{pt, Point};
 
 /// A picture the user added, as the simulation sees it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Character {
     pub id: String,
     pub width: f64,
     pub height: f64,
+    pub name: String,
+    pub tone: Tone,
+    /// Written by the user. If there are any, it says nothing else.
+    pub lines: Vec<String>,
 }
 
 const WALKING_SPEED: f64 = 34.0;
@@ -24,7 +31,7 @@ impl Simulation {
             let Some(index) = found else {
                 let mut new = Snowman::new(self.new_id(), self.entrance(order), character.width / 2.0);
                 new.character = Some(character);
-                new.say(self.random.pick(lines::ARRIVALS));
+                new.say(&new.line(Moment::Arrival, &mut self.random));
                 self.snowmen.push(new);
                 continue;
             };

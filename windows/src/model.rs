@@ -1,8 +1,8 @@
 //! Settings and characters, kept as files in one folder. Nothing leaves this computer.
 
-use crate::sim::Character;
+use crate::sim::{voice::Tone, Character};
 use image::RgbaImage;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use std::{
     collections::HashMap,
     fs, io,
@@ -44,15 +44,48 @@ pub struct CustomCharacter {
     pub height: f64,
     pub is_flipped: bool,
     pub is_shown: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub name: String,
+    #[serde(deserialize_with = "lenient")]
+    pub tone: Tone,
+    /// What it says instead of the built-in lines.
+    #[serde(deserialize_with = "lenient")]
+    pub lines: Vec<String>,
+}
+
+/// A tone this version does not know, say, must not lose the whole list.
+fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(source: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(source)?).unwrap_or_default())
 }
 
 impl CustomCharacter {
     pub const HEIGHTS: (f64, f64) = (50.0, 200.0);
+    pub const NAME_LIMIT: usize = 20;
+    /// More than this would not fit in a speech bubble.
+    pub const LINE_LIMIT: usize = 60;
+
+    pub fn clean_name(name: &str) -> String {
+        name.trim().chars().take(Self::NAME_LIMIT).collect()
+    }
+
+    /// One line of text becomes one thing to say.
+    pub fn lines_from(text: &str) -> Vec<String> {
+        let tidy = |line: &str| line.trim().chars().take(Self::LINE_LIMIT).collect();
+        text.lines().map(tidy).filter(|line: &String| !line.is_empty()).collect()
+    }
 }
 
 impl Default for CustomCharacter {
     fn default() -> Self {
-        CustomCharacter { id: String::new(), height: 96.0, is_flipped: false, is_shown: true }
+        CustomCharacter {
+            id: String::new(),
+            height: 96.0,
+            is_flipped: false,
+            is_shown: true,
+            name: String::new(),
+            tone: Tone::Basic,
+            lines: vec![],
+        }
     }
 }
 
@@ -120,7 +153,14 @@ impl Model {
             .filter_map(|c| {
                 let picture = self.images.get(&c.id)?;
                 let ratio = (picture.width() as f64 / picture.height().max(1) as f64).clamp(0.25, 3.0);
-                Some(Character { id: c.id.clone(), width: c.height * ratio, height: c.height })
+                Some(Character {
+                    id: c.id.clone(),
+                    width: c.height * ratio,
+                    height: c.height,
+                    name: c.name.clone(),
+                    tone: c.tone,
+                    lines: c.lines.clone(),
+                })
             })
             .collect()
     }
@@ -158,6 +198,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn older_and_newer_files_still_load() {
+        let json = r#"[{"id":"A","height":120},{"id":"B","name":"모모","tone":"pirate","lines":null},
+            {"id":"C","tone":"cool","lines":["우라!"]}]"#;
+        let all: Vec<CustomCharacter> = serde_json::from_str(json).unwrap();
+        assert_eq!((all[0].height, all[0].tone, all[0].is_shown), (120.0, Tone::Basic, true));
+        assert_eq!((all[1].name.as_str(), all[1].tone, all[1].lines.len()), ("모모", Tone::Basic, 0));
+        assert_eq!((all[2].tone, all[2].lines.join("")), (Tone::Cool, "우라!".into()));
+        assert_eq!(CustomCharacter::lines_from("  우라! \r\n\r\n\t\n야하 "), ["우라!", "야하"]);
+    }
+
+    #[test]
     fn everything_survives_a_restart_and_damaged_files_are_kept() {
         let folder = std::env::temp_dir().join(format!("snow-world-test-{}", std::process::id()));
         let mut model = Model::load(folder.clone());
@@ -170,7 +221,7 @@ mod tests {
 
         let again = Model::load(folder.clone());
         assert_eq!(again.settings.intensity, 0.3);
-        assert_eq!(again.visible(), [Character { id: first, width: 60.0, height: 120.0 }]);
+        assert_eq!(again.visible(), [Character { id: first, width: 60.0, height: 120.0, ..Default::default() }]);
 
         fs::write(folder.join("settings.json"), "{ broken").unwrap();
         assert_eq!(Model::load(folder.clone()).settings, Settings::default());

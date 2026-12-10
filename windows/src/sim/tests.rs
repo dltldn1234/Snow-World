@@ -215,7 +215,7 @@ fn bodies_wait_for_a_window_that_is_away_and_go_with_it() {
 
 fn with_character(surfaces: &[Surface]) -> Simulation {
     let mut sim = calm();
-    sim.characters = vec![Character { id: "friend".into(), width: 60.0, height: 80.0 }];
+    sim.characters = vec![Character { id: "friend".into(), width: 60.0, height: 80.0, ..Default::default() }];
     run(&mut sim, 4.0, surfaces);
     assert!(sim.snowmen[0].support.is_some());
     sim
@@ -285,4 +285,63 @@ fn lines_do_not_end_stiffly() {
     let dialogues = [lines::DIALOGUES, lines::GREETINGS, lines::CHARACTER_DIALOGUES].concat().concat();
     let all = [dialogues, lines::THOUGHTS.to_vec(), lines::BIRTHS.to_vec(), lines::UNWRAPPED.to_vec()].concat();
     assert!(all.len() > 150 && all.iter().all(|line| !line.ends_with('.')));
+}
+
+use voice::{Moment, Tone};
+
+fn character(id: &str, name: &str, tone: Tone, lines: &[&str]) -> Character {
+    let lines = lines.iter().map(|l| l.to_string()).collect();
+    Character { id: id.into(), width: 60.0, height: 80.0, name: name.into(), tone, lines }
+}
+
+/// Everything a character says in a while.
+fn listen(sim: &mut Simulation, id: &str, seconds: usize) -> Vec<String> {
+    let mut heard: Vec<String> = vec![];
+    let mut last = None;
+    for _ in 0..60 * seconds {
+        sim.step(1.0 / 60.0, &floor());
+        let found = sim.snowmen.iter().find(|s| s.character.as_ref().is_some_and(|c| c.id == id));
+        let text = found.and_then(|s| s.speech.as_ref()).map(|s| s.text.clone());
+        if text != last {
+            heard.extend(text.clone());
+        }
+        last = text;
+    }
+    heard
+}
+
+#[test]
+fn own_line_is_all_it_ever_says_and_others_answer() {
+    let cast = [character("usagi", "우사기", Tone::Polite, &["우라!"]), character("friend", "", Tone::Shy, &[])];
+    let mut sim = calm();
+    sim.characters = cast.to_vec();
+    let mut heard = listen(&mut sim, "usagi", 120);
+    sim.toss_bodies(TASKBAR, 1.0);
+    heard.extend(listen(&mut sim, "usagi", 5));
+    assert!(heard.len() > 5 && heard.iter().all(|line| line == "우라!"), "{heard:?}");
+
+    let answers = listen(&mut sim, "friend", 240);
+    assert!(answers.iter().any(|line| voice::REPLIES.iter().any(|r| r[Tone::Shy as usize] == line)));
+    assert!(answers.iter().any(|line| line.starts_with("우사기야, ")));
+}
+
+#[test]
+fn tone_decides_what_is_said() {
+    let mut sim = calm();
+    sim.characters = vec![character("a", "", Tone::Polite, &[]), character("b", "", Tone::Cool, &[])];
+    let heard = listen(&mut sim, "b", 180);
+    let cool = Tone::Cool as usize;
+    let is_scripted = |line: &String| voice::TONE_DIALOGUES.concat().iter().any(|l| l[cool] == line);
+    let moments = [Moment::Arrival, Moment::Lifted, Moment::Landed, Moment::Tossed, Moment::Thought];
+    let is_own = |line: &String| moments.iter().any(|m| Tone::Cool.lines(*m).contains(&line.as_str()));
+    assert!(heard.iter().any(is_scripted));
+    assert!(heard.iter().all(|line| is_scripted(line) || is_own(line)), "{heard:?}");
+}
+
+#[test]
+fn names_are_called_with_the_right_particle() {
+    assert_eq!(Tone::Basic.address("우사기"), "우사기야, ");
+    assert_eq!(Tone::Basic.address("길동"), "길동아, ");
+    assert_eq!(Tone::Shy.address("Momo"), "Momo, ");
+    assert_eq!(Tone::Polite.address("우사기"), "우사기 님, ");
 }

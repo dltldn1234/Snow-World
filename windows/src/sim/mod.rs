@@ -8,6 +8,7 @@ pub mod lines;
 mod slabs;
 #[cfg(test)]
 mod tests;
+pub mod voice;
 
 use crate::geometry::{pt, Point, Rect, Span};
 use chat::Chat;

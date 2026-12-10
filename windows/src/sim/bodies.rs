@@ -1,4 +1,4 @@
-use super::{lines, Character, Kind, Simulation, SurfaceId};
+use super::{lines, voice::Moment, Character, Kind, Simulation, SurfaceId};
 use crate::geometry::{pt, Point, Rect};
 use std::collections::BTreeSet;
 
@@ -70,6 +70,7 @@ pub struct Snowman {
     /// -1 looks left, 1 looks right.
     pub facing: f64,
     pub speech: Option<Speech>,
+    pub(super) last_line: String,
     pub is_listening: bool,
     /// Time left hopping for joy after a chat.
     pub cheer: f64,
@@ -97,6 +98,7 @@ impl Snowman {
             age: 0.0,
             facing: 0.0,
             speech: None,
+            last_line: String::new(),
             is_listening: false,
             cheer: 0.0,
             character: None,
@@ -118,6 +120,7 @@ impl Snowman {
     }
 
     pub fn say(&mut self, text: &str) {
+        self.last_line = text.into();
         self.speech = Some(Speech { text: text.into(), remaining: 1.8 + text.chars().count() as f64 * 0.09 });
     }
 }
@@ -215,12 +218,11 @@ impl Simulation {
             return;
         }
         if let Some(index) = self.snowman_at(point) {
-            let line = self.random.pick(lines::LIFTED);
             let snowman = &mut self.snowmen[index];
             self.held_snowman = Some(snowman.id);
             self.grab_offset = pt(snowman.position.x - point.x, snowman.position.y - point.y);
             snowman.support = None;
-            snowman.say(line);
+            snowman.say(&snowman.line(Moment::Lifted, &mut self.random));
             return;
         }
         if let Some(index) = self.ball_at(point) {
@@ -624,7 +626,7 @@ impl Simulation {
                     snowman.velocity = Point::default();
                     // One that just hopped out of a present is still introducing itself.
                     if impact > 150.0 && snowman.age > 1.0 {
-                        snowman.say(self.random.pick(lines::LANDED));
+                        snowman.say(&snowman.line(Moment::Landed, &mut self.random));
                     }
                     if is_character && impact > 400.0 {
                         self.plop(&mut snowman);
@@ -689,7 +691,7 @@ impl Simulation {
         for snowman in self.snowmen.iter_mut().filter(|s| s.support == Some(id)) {
             (snowman.support, snowman.passing) = (None, Some(id));
             snowman.velocity = pt(direction * random.value(80.0, 260.0), random.value(200.0, 340.0));
-            snowman.say(random.pick(lines::TOSSED));
+            snowman.say(&snowman.line(Moment::Tossed, random));
         }
         for gift in self.gifts.iter_mut().filter(|g| g.support == Some(id)) {
             (gift.support, gift.passing) = (None, Some(id));

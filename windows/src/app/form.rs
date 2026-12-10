@@ -8,7 +8,7 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Controls::{
-                InitCommonControlsEx, ICC_BAR_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, TBM_SETPOS,
+                EM_SETLIMITTEXT, InitCommonControlsEx, ICC_BAR_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, TBM_SETPOS,
                 TBM_SETRANGE,
             },
             HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow},
@@ -147,6 +147,29 @@ impl Form {
         slider
     }
 
+    pub fn field(&mut self, id: u16, limit: usize, place: Place) -> HWND {
+        let field = self.add(w!("EDIT"), "", WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32, id, place);
+        unsafe { SendMessageW(field, EM_SETLIMITTEXT, Some(WPARAM(limit)), None) };
+        field
+    }
+
+    /// Several lines of text, where Return starts a new one.
+    pub fn editor(&mut self, id: u16, place: Place) -> HWND {
+        let style = (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32;
+        self.add(w!("EDIT"), "", WS_TABSTOP.0 | WS_BORDER.0 | WS_VSCROLL.0 | style, id, place)
+    }
+
+    /// The height includes the opened list.
+    pub fn choice(&mut self, id: u16, options: &[&str], place: Place) -> HWND {
+        let style = WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32;
+        let control = self.add(w!("COMBOBOX"), "", style, id, place);
+        for option in options {
+            let text = HSTRING::from(*option);
+            unsafe { SendMessageW(control, CB_ADDSTRING, None, Some(LPARAM(text.as_ptr() as isize))) };
+        }
+        control
+    }
+
     /// A list whose rows the window draws itself.
     pub fn list(&mut self, id: u16, place: Place) -> HWND {
         let style = LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_NOINTEGRALHEIGHT;
@@ -237,5 +260,28 @@ pub fn set_text(window: HWND, id: u16, text: &str) {
 pub fn set_enabled(window: HWND, id: u16, is_enabled: bool) {
     unsafe {
         let _ = windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(item(window, id), is_enabled);
+    }
+}
+
+pub fn text(window: HWND, id: u16) -> String {
+    unsafe {
+        let control = item(window, id);
+        let mut text = vec![0; GetWindowTextLengthW(control) as usize + 1];
+        let length = GetWindowTextW(control, &mut text) as usize;
+        String::from_utf16_lossy(&text[..length])
+    }
+}
+
+pub fn chosen(window: HWND, id: u16) -> usize {
+    unsafe { SendMessageW(item(window, id), CB_GETCURSEL, None, None).0.max(0) as usize }
+}
+
+pub fn choose(window: HWND, id: u16, option: usize) {
+    unsafe { SendMessageW(item(window, id), CB_SETCURSEL, Some(WPARAM(option)), None) };
+}
+
+pub fn set_visible(window: HWND, id: u16, is_visible: bool) {
+    unsafe {
+        let _ = ShowWindow(item(window, id), if is_visible { SW_SHOW } else { SW_HIDE });
     }
 }

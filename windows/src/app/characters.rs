@@ -5,9 +5,10 @@ use image::{imageops::FilterType, Rgba, RgbaImage};
 use snow_core::{
     cutout,
     model::{CustomCharacter, Model},
+    sim::voice::Tone,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -32,7 +33,7 @@ use windows::{
 };
 
 const CLASS: PCWSTR = w!("SnowWorldCharacters");
-const SIZE: (i32, i32) = (500, 360);
+const SIZE: (i32, i32) = (540, 432);
 const ROW: i32 = 92;
 
 const LIST: u16 = 10;
@@ -43,6 +44,18 @@ const REMOVE: u16 = 14;
 const ADD: u16 = 15;
 const STATUS: u16 = 16;
 const HINT: u16 = 17;
+const NAME: u16 = 18;
+const TONE: u16 = 19;
+const LINES: u16 = 20;
+const NAME_LABEL: u16 = 21;
+const TONE_LABEL: u16 = 22;
+const HEIGHT_LABEL: u16 = 23;
+const LINES_LABEL: u16 = 24;
+const LINES_HINT: u16 = 25;
+/// Everything about the selected character.
+const DETAILS: [u16; 12] = [
+    NAME, TONE, SHOWN, FLIPPED, HEIGHT, LINES, REMOVE, NAME_LABEL, TONE_LABEL, HEIGHT_LABEL, LINES_LABEL, LINES_HINT,
+];
 
 const IMPORTED: u32 = WM_APP + 2;
 const PRIVATE: &str = "이미지는 이 컴퓨터에만 저장돼요.";
@@ -57,6 +70,8 @@ struct State {
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// Text fields report changes made by the program as well.
+    static IS_FILLING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn window() -> Option<HWND> {
@@ -68,20 +83,29 @@ pub fn show(model: Arc<Mutex<Model>>) {
         form::register(CLASS, Some(procedure));
         let Ok(window) = form::open(CLASS, "내 캐릭터", SIZE) else { return };
         let mut form = Form::new(window);
-        form.list(LIST, (16, 16, 190, 284));
+        form.list(LIST, (16, 16, 190, 352));
         form.label(
             HINT,
             "좋아하는 캐릭터를 데려오세요.\n\n이미지를 이 창으로 끌어다 놓거나 아래에서 추가하세요. 단색 배경은 자동으로 지워요.",
-            (224, 20, 258, 100),
+            (224, 130, 300, 100),
         );
-        form.check(SHOWN, "바탕화면에 표시", (224, 130, 256, 24));
-        form.check(FLIPPED, "좌우 반전 (걷는 방향과 반대를 볼 때)", (224, 160, 264, 24));
-        form.label(0, "크기", (224, 200, 40, 22));
+        form.label(NAME_LABEL, "이름", (224, 20, 40, 22));
+        form.field(NAME, CustomCharacter::NAME_LIMIT, (268, 16, 256, 26));
+        form.label(TONE_LABEL, "말투", (224, 55, 40, 22));
+        form.choice(TONE, &Tone::ALL.map(Tone::title), (268, 51, 140, 200));
+        form.check(SHOWN, "바탕화면에 표시", (224, 86, 300, 24));
+        form.check(FLIPPED, "좌우 반전 (걷는 방향과 반대를 볼 때)", (224, 112, 300, 24));
+        form.label(HEIGHT_LABEL, "크기", (224, 148, 40, 22));
         let (low, high) = CustomCharacter::HEIGHTS;
-        form.slider(HEIGHT, (low as i32, high as i32), (262, 196, 222, 30));
-        form.button(REMOVE, "이 캐릭터 삭제", (224, 240, 120, 30));
-        form.label(STATUS, PRIVATE, (16, 318, 336, 34));
-        form.button(ADD, "이미지 추가…", (364, 312, 120, 32));
+        form.slider(HEIGHT, (low as i32, high as i32), (262, 144, 262, 30));
+        form.label(LINES_LABEL, "직접 쓴 대사", (224, 182, 300, 20));
+        form.editor(LINES, (224, 204, 300, 92));
+        let limit = CustomCharacter::LINE_LIMIT;
+        let hint = format!("한 줄에 하나씩, {limit}자까지 적어요. 적으면 이 대사만 말해요.");
+        form.label(LINES_HINT, &hint, (224, 300, 300, 34));
+        form.button(REMOVE, "이 캐릭터 삭제", (224, 338, 120, 30));
+        form.label(STATUS, PRIVATE, (16, 392, 376, 34));
+        form.button(ADD, "이미지 추가…", (404, 386, 120, 32));
         form.layout();
         unsafe { DragAcceptFiles(window, true) };
         STATE.set(Some(State { form, model, ids: vec![], is_importing: false }));
@@ -122,41 +146,59 @@ fn fill(select: usize) {
 }
 
 fn show_selected() {
-    STATE.with_borrow(|state| {
-        let Some(state) = state else { return };
+    let found = STATE.with_borrow(|state| {
+        let state = state.as_ref()?;
         let window = state.form.window;
-        let Ok(model) = state.model.lock() else { return };
+        let model = state.model.lock().ok()?;
         let id = selected(window).and_then(|row| state.ids.get(row));
-        let found = id.and_then(|id| model.characters.iter().find(|c| c.id == *id));
-        for control in [SHOWN, FLIPPED, HEIGHT, REMOVE] {
-            form::set_enabled(window, control, found.is_some());
-        }
-        let character = found.cloned().unwrap_or_default();
-        form::set_checked(window, SHOWN, character.is_shown);
-        form::set_checked(window, FLIPPED, character.is_flipped);
-        form::set_slider(window, HEIGHT, character.height as i32);
+        Some((window, id.and_then(|id| model.characters.iter().find(|c| c.id == *id)).cloned()))
     });
+    let Some((window, character)) = found else { return };
+    for control in DETAILS {
+        form::set_visible(window, control, character.is_some());
+    }
+    form::set_visible(window, HINT, character.is_none());
+    let Some(character) = character else { return };
+    IS_FILLING.set(true);
+    form::set_text(window, NAME, &character.name);
+    form::choose(window, TONE, character.tone as usize);
+    form::set_enabled(window, TONE, character.lines.is_empty());
+    form::set_checked(window, SHOWN, character.is_shown);
+    form::set_checked(window, FLIPPED, character.is_flipped);
+    form::set_slider(window, HEIGHT, character.height as i32);
+    form::set_text(window, LINES, &character.lines.join("\r\n"));
+    IS_FILLING.set(false);
 }
 
 fn change() {
-    STATE.with_borrow(|state| {
-        let Some(state) = state else { return };
+    if IS_FILLING.get() {
+        return;
+    }
+    // The fields keep what was typed; only the saved copy is tidied.
+    let saved = STATE.with_borrow(|state| {
+        let state = state.as_ref()?;
         let window = state.form.window;
-        let Some(id) = selected(window).and_then(|row| state.ids.get(row)) else { return };
-        let Ok(mut model) = state.model.lock() else { return };
-        let result = model.change_character(id, |c| {
+        let id = selected(window).and_then(|row| state.ids.get(row))?;
+        let lines = CustomCharacter::lines_from(&form::text(window, LINES));
+        let has_lines = !lines.is_empty();
+        let result = state.model.lock().ok()?.change_character(id, |c| {
+            c.name = CustomCharacter::clean_name(&form::text(window, NAME));
+            c.tone = Tone::ALL[form::chosen(window, TONE).min(3)];
+            c.lines = lines;
             c.is_shown = form::is_checked(window, SHOWN);
             c.is_flipped = form::is_checked(window, FLIPPED);
             c.height = form::slider_value(window, HEIGHT) as f64;
         });
-        if let Err(error) = result {
-            form::set_text(window, STATUS, &format!("캐릭터를 저장하지 못했어요: {error}"));
-        }
-        drop(model);
-        unsafe {
-            let _ = InvalidateRect(Some(list(window)), None, true);
-        }
+        Some((window, has_lines, result))
     });
+    let Some((window, has_lines, result)) = saved else { return };
+    form::set_enabled(window, TONE, !has_lines);
+    if let Err(error) = result {
+        form::set_text(window, STATUS, &format!("캐릭터를 저장하지 못했어요: {error}"));
+    }
+    unsafe {
+        let _ = InvalidateRect(Some(list(window)), None, true);
+    }
 }
 
 /// Puts the app's copy in the Recycle Bin. The picture it was made from is not touched.
@@ -326,6 +368,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         WM_COMMAND => match id {
             LIST if event == LBN_SELCHANGE => show_selected(),
             SHOWN | FLIPPED => change(),
+            NAME | LINES if event == EN_CHANGE => change(),
+            TONE if event == CBN_SELCHANGE => change(),
             REMOVE => remove(),
             ADD => import(choose(window).unwrap_or_default()),
             _ => {}

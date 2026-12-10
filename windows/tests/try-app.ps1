@@ -27,6 +27,11 @@ function Save-Picture($name) {
     $picture.Save((Join-Path $Out "$name.png"))
     $graphics.Dispose(); $picture.Dispose()
 }
+function Show-Load($process, $what) {
+    $process.Refresh(); $before = $process.TotalProcessorTime; Start-Sleep 5; $process.Refresh()
+    $seconds = ($process.TotalProcessorTime - $before).TotalSeconds
+    Write-Host ("{0}: {1:P0} of one core, {2:N0} MB" -f $what, ($seconds / 5), ($process.WorkingSet64 / 1MB))
+}
 function Click($x, $y) {
     [Desk]::SetCursorPos($x, $y) | Out-Null
     Start-Sleep -Milliseconds 400
@@ -46,8 +51,12 @@ $graphics.FillEllipse([System.Drawing.Brushes]::Black, 50, 80, 14, 20)
 $graphics.FillEllipse([System.Drawing.Brushes]::Black, 96, 80, 14, 20)
 $graphics.FillPie([System.Drawing.Brushes]::Tomato, 55, 105, 50, 40, 0, 180)
 $face.Save((Join-Path $folder 'test.png'))
-'[{"id":"test","height":96}]' | Set-Content -Encoding ascii (Join-Path $folder 'characters.json')
+$saved = '[{"id":"test","height":96,"name":"Momo","tone":"cool","lines":["Ura!"]}]'
+$saved | Set-Content -Encoding ascii (Join-Path $folder 'characters.json')
 
+# A notice of the build machine itself.
+$notice = [Desk]::FindWindow([NullString]::Value, 'System Properties')
+if ($notice -ne [IntPtr]::Zero) { [Desk]::PostMessage($notice, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Process notepad
 Start-Sleep 4
@@ -57,9 +66,7 @@ $notepad = (Get-Process notepad | Where-Object MainWindowHandle -ne 0 | Select-O
 $process = Start-Process $App -ArgumentList '--demo' -PassThru
 Start-Sleep 5; Save-Picture '1-snow'
 Start-Sleep 4; Save-Picture '2-santa'
-$before = $process.TotalProcessorTime; Start-Sleep 5; $process.Refresh()
-$seconds = ($process.TotalProcessorTime - $before).TotalSeconds
-Write-Host ("Processor: {0:P0} of one core, memory: {1:N0} MB" -f ($seconds / 5), ($process.WorkingSet64 / 1MB))
+Show-Load $process 'Snowing, drawn without a graphics card'
 
 Click 8 ([int]($screen.Height / 2))
 Start-Sleep 1; Save-Picture '3-panel'
@@ -77,9 +84,26 @@ $settings = [Desk]::FindWindow('SnowWorldSettings', [NullString]::Value)
 if ($settings -eq [IntPtr]::Zero) { throw 'The settings window did not open.' }
 [Desk]::PostMessage($settings, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 
+# The first present lies at a tenth of the width, on the taskbar.
+$floor = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom
+Click ([int]($screen.Width * 0.1)) ($floor - 25)
+Start-Sleep -Milliseconds 700; Save-Picture '6-present'
+# Sweeping the snow rolls a ball.
+$y = $floor - 10
+[Desk]::SetCursorPos([int]($screen.Width * 0.5), $y) | Out-Null
+Start-Sleep -Milliseconds 400
+[Desk]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+foreach ($step in 0..60) {
+    [Desk]::SetCursorPos([int]($screen.Width * (0.5 + 0.2 * $step / 60)), $y) | Out-Null
+    Start-Sleep -Milliseconds 16
+}
+Save-Picture '7-ball'
+[Desk]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+Start-Sleep 1
+
 [Desk]::ShowWindow($notepad, 6) | Out-Null
-Start-Sleep -Milliseconds 150; Save-Picture '6-window-gone'
-Start-Sleep 3; Save-Picture '7-landed'
+Start-Sleep -Milliseconds 150; Save-Picture '8-window-gone'
+Start-Sleep 3; Save-Picture '9-landed'
 
 $process.Refresh()
 Get-Content (Join-Path $env:APPDATA 'Snow World\log.txt')
@@ -87,3 +111,10 @@ if ($process.HasExited) { throw "The app stopped with code $($process.ExitCode).
 $tray = [Desk]::FindWindow('SnowWorldTray', [NullString]::Value)
 [Desk]::PostMessage($tray, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 if (-not $process.WaitForExit(5000)) { throw 'The app did not quit.' }
+
+# What remains without the drawing.
+'{"desktopOverlayEnabled":false}' | Set-Content -Encoding ascii (Join-Path $env:APPDATA 'Snow World\settings.json')
+$quiet = Start-Process $App -PassThru
+Start-Sleep 3; Show-Load $quiet 'Snow turned off'
+if ($quiet.HasExited) { throw 'The app stopped with the snow turned off.' }
+$quiet.Kill()
