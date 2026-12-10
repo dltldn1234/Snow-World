@@ -4,7 +4,7 @@ import AppKit
 @MainActor
 final class SnowmanLayer {
     let clip = ClippedLayer()
-    let bubble = CALayer()
+    let bubble: SpeechBubble
 
     private static let unit: CGFloat = 30
     private let figure = CALayer()
@@ -15,14 +15,11 @@ final class SnowmanLayer {
     private let mouth = CAShapeLayer()
     private let arms: [CAShapeLayer]
     private let hearts: [CAShapeLayer]
-    private let bubbleShape = CAShapeLayer()
-    private let bubbleText = CATextLayer()
-    private var shownText: String?
-    private var bubbleSize: CGSize = .zero
     private var facing: CGFloat = 0
     private let faceY: CGFloat
 
-    private static let heartPath: CGPath = {
+    static let heartColor = CGColor(srgbRed: 1, green: 0.42, blue: 0.54, alpha: 1)
+    static let heartPath: CGPath = {
         let path = CGMutablePath()
         path.move(to: CGPoint(x: 0, y: -6))
         path.addCurve(to: CGPoint(x: 0, y: 3), control1: CGPoint(x: -13, y: 3), control2: CGPoint(x: -4, y: 10))
@@ -39,6 +36,7 @@ final class SnowmanLayer {
 
     init(id: Int, scale: CGFloat) {
         let unit = Self.unit
+        bubble = SpeechBubble(scale: scale)
         eyes = [CAShapeLayer(), CAShapeLayer()]
         arms = [CAShapeLayer(), CAShapeLayer()]
         hearts = (0..<3).map { _ in CAShapeLayer() }
@@ -99,26 +97,17 @@ final class SnowmanLayer {
 
         for heart in hearts {
             heart.path = Self.heartPath
-            heart.fillColor = CGColor(srgbRed: 1, green: 0.42, blue: 0.54, alpha: 1)
+            heart.fillColor = Self.heartColor
             heart.opacity = 0
             figure.addSublayer(heart)
         }
 
-        bubbleShape.fillColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.97)
-        bubbleShape.strokeColor = CGColor(srgbRed: 0.35, green: 0.48, blue: 0.64, alpha: 0.5)
-        bubbleShape.lineWidth = 1
-        bubbleText.contentsScale = scale
-        bubbleText.isWrapped = true
-        bubbleText.alignmentMode = .center
         clip.layer.addSublayer(figure)
-        bubble.addSublayer(bubbleShape)
-        bubble.addSublayer(bubbleText)
-        bubble.isHidden = true
     }
 
     func removeFromSuperlayers() {
         clip.layer.removeFromSuperlayer()
-        bubble.removeFromSuperlayer()
+        bubble.layer.removeFromSuperlayer()
     }
 
     func update(_ snowman: Snowman, isAway: Bool, behind covers: [CGRect], windows: [CGRect], in size: CGSize) {
@@ -176,78 +165,7 @@ final class SnowmanLayer {
         mouth.path = smile
         mouth.fillColor = opening > 0 ? Self.dark : nil
 
-        updateBubble(snowman, isAway: isAway, behind: covers, windows: windows, in: size)
-    }
-
-    private enum Tail { case down(CGFloat), left, right }
-
-    private func updateBubble(_ snowman: Snowman, isAway: Bool, behind covers: [CGRect], windows: [CGRect], in size: CGSize) {
-        guard let speech = snowman.speech, !isAway else {
-            bubble.isHidden = true
-            shownText = nil
-            return
-        }
-        if shownText != speech.text { layoutBubble(speech.text) }
-        guard let place = bubblePlace(for: snowman, behind: covers, windows: windows, in: size) else {
-            bubble.isHidden = true
-            return
-        }
-        bubble.position = place.position
-        bubble.opacity = Float(min(1, speech.remaining / 0.25))
-        bubble.isHidden = false
-        drawBubble(tail: place.tail)
-    }
-
-    /// Above the head if that covers no window, otherwise beside the snowman, otherwise nowhere.
-    private func bubblePlace(for snowman: Snowman, behind covers: [CGRect], windows: [CGRect], in size: CGSize) -> (position: CGPoint, tail: Tail)? {
-        let width = bubbleSize.width, height = bubbleSize.height
-        let half = width / 2 + 6
-        let aboveX = min(max(snowman.position.x, half), max(half, size.width - half))
-        let tailX = min(max(snowman.position.x - aboveX, -width / 2 + 14), width / 2 - 14)
-        var places: [(position: CGPoint, tail: Tail)] = [
-            (CGPoint(x: aboveX, y: snowman.position.y + snowman.height + snowman.radius * 0.55 + 9), .down(tailX)),
-        ]
-        let aside = snowman.radius * 1.75 + 10 + width / 2
-        for level in [0.8, 0.5, 0.25] as [CGFloat] {
-            let y = snowman.position.y + snowman.height * level - height / 2
-            places.append((CGPoint(x: snowman.position.x + aside, y: y), .left))
-            places.append((CGPoint(x: snowman.position.x - aside, y: y), .right))
-        }
-        let screen = CGRect(x: 4, y: 0, width: size.width - 8, height: size.height - 28)
-        func fits(_ place: (position: CGPoint, tail: Tail), _ obstacles: [CGRect]) -> Bool {
-            let box = CGRect(x: place.position.x - width / 2, y: place.position.y, width: width, height: height)
-            return screen.contains(box) && !obstacles.contains { $0.intersects(box) }
-        }
-        // Background windows are worth avoiding too, but only those in front rule a place out.
-        return places.first { fits($0, windows) } ?? places.first { fits($0, covers + windows.prefix(1)) }
-    }
-
-    private func layoutBubble(_ text: String) {
-        shownText = text
-        let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 13) } ?? base
-        let string = NSAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: NSColor(srgbRed: 0.14, green: 0.2, blue: 0.3, alpha: 1),
-        ])
-        let fit = string.boundingRect(with: CGSize(width: 200, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        let textSize = CGSize(width: ceil(fit.width) + 4, height: ceil(fit.height) + 2)
-        bubbleSize = CGSize(width: max(44, textSize.width + 22), height: textSize.height + 14)
-        bubbleText.string = string
-        bubbleText.frame = CGRect(x: -textSize.width / 2, y: 7, width: textSize.width, height: textSize.height)
-    }
-
-    private func drawBubble(tail: Tail) {
-        let left = -bubbleSize.width / 2, right = bubbleSize.width / 2, top = bubbleSize.height
-        let corner = min(13, top / 2 - 0.5)
-        let body = CGPath(roundedRect: CGRect(x: left, y: 0, width: right - left, height: top), cornerWidth: corner, cornerHeight: corner, transform: nil)
-        let point = CGMutablePath()
-        switch tail {
-        case .down(let x): point.addLines(between: [CGPoint(x: x - 6, y: 1), CGPoint(x: x, y: -8), CGPoint(x: x + 6, y: 1)])
-        case .left: point.addLines(between: [CGPoint(x: left + 1, y: top / 2 + 5), CGPoint(x: left - 8, y: top / 2), CGPoint(x: left + 1, y: top / 2 - 5)])
-        case .right: point.addLines(between: [CGPoint(x: right - 1, y: top / 2 + 5), CGPoint(x: right + 8, y: top / 2), CGPoint(x: right - 1, y: top / 2 - 5)])
-        }
-        point.closeSubpath()
-        bubbleShape.path = body.union(point)
+        bubble.update(snowman, isAway: isAway, behind: covers, windows: windows, in: size)
     }
 
     private func addHat(style: Int, color: CGColor, top: CGFloat) {

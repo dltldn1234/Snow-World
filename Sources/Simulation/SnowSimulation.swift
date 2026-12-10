@@ -133,6 +133,8 @@ final class SnowSimulation {
     // Used by the snowball extension.
     var balls: [Snowball] = []
     var snowmen: [Snowman] = []
+    /// Characters that should be out and about.
+    var characters: [SnowCharacter] = []
     var chat = SnowmanChat()
     var heldBall: Int?
     /// Every window on screen, front to back.

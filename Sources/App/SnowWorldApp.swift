@@ -16,6 +16,11 @@ struct SnowWorldApp: App {
                 .frame(minWidth: 900, minHeight: 560)
         }
         .defaultSize(width: 1280, height: 720)
+
+        Window("내 캐릭터", id: CharactersView.windowID) {
+            CharactersView(store: delegate.overlayController.characters)
+        }
+        .defaultSize(width: 520, height: 420)
     }
 }
 
@@ -50,6 +55,10 @@ private struct SnowMenu: View {
 
         Divider()
 
+        Button("내 캐릭터…") {
+            openWindow(id: CharactersView.windowID)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         Button("4K 겨울 배경화면 적용") { overlayController.applyWinterWallpaper() }
         if let status = overlayController.wallpaperStatus { Text(status) }
         if !overlayController.accessibilityPermissionGranted {

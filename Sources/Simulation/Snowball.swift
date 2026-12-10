@@ -22,13 +22,13 @@ struct Snowball {
     }
 }
 
-/// Three stacked balls come to life.
+/// Three stacked balls come to life. Also stands in for characters the user added.
 struct Snowman {
     let id: Int
     /// Bottom center.
     var position: CGPoint
-    /// Radius of the lowest ball; everything else is proportional to it.
-    let radius: CGFloat
+    /// Radius of the lowest ball; everything else is proportional to it. Half the width of a character.
+    var radius: CGFloat
     var velocity: CGVector = .zero
     var support: String?
     var passing: String?
@@ -47,7 +47,17 @@ struct Snowman {
         var remaining: CGFloat
     }
 
-    var height: CGFloat { radius * 4.1 }
+    var character: SnowCharacter?
+    /// Walking speed and direction of a character; zero while it rests.
+    var pace: CGFloat = 0
+    /// Time until it changes its mind about walking.
+    var moodTime: CGFloat = 1
+    /// Time left sitting in the snow after a hard landing.
+    var stun: CGFloat = 0
+    static let stunDuration: CGFloat = 1.1
+    var awayTime: CGFloat = 0
+
+    var height: CGFloat { character?.size.height ?? radius * 4.1 }
 
     func contains(_ point: CGPoint) -> Bool {
         abs(point.x - position.x) <= radius && point.y >= position.y - 2 && point.y <= position.y + height

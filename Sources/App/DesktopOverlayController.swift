@@ -8,6 +8,7 @@ final class DesktopOverlayController: ObservableObject {
     @Published private(set) var surfaceCount = 0
     @Published private(set) var wallpaperStatus: String?
 
+    let characters = CharacterStore()
     private let surfaceService = DesktopSurfaceService()
     private var panels: [UInt32: (panel: NSPanel, frame: CGRect)] = [:]
     private var observers: [NSObjectProtocol] = []
@@ -108,7 +109,7 @@ final class DesktopOverlayController: ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         let service = surfaceService
         panel.contentView = NSHostingView(rootView: DesktopSnowOverlayView(
-            screenSize: frame.size, showsEvents: showsEvents, settings: settings,
+            screenSize: frame.size, showsEvents: showsEvents, settings: settings, characters: characters,
             isInView: { [weak panel] in MainActor.assumeIsolated { service.isDesktopInView(on: frame, overlay: panel?.windowNumber ?? 0) } },
             surfaces: { [weak panel] in MainActor.assumeIsolated { service.surfaces(on: frame, overlay: panel?.windowNumber ?? 0) } }
         ))
