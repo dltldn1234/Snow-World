@@ -18,19 +18,48 @@ extension SnowSimulation {
     }
 
     private func snowman(at point: CGPoint) -> Int? {
-        snowmen.lastIndex { $0.contains(point) && !isCovered($0.support, at: $0.position.x) }
+        snowmen.lastIndex { $0.contains(point) && !isHidden($0.support, at: point) }
     }
 
     private func ball(at point: CGPoint) -> Int? {
         balls.lastIndex {
-            hypot($0.position.x - point.x, $0.position.y - point.y) <= $0.radius + 3 && !isCovered($0.support, at: $0.position.x)
+            hypot($0.position.x - point.x, $0.position.y - point.y) <= $0.radius + 3 && !isHidden(base(of: $0), at: point)
         }
     }
 
-    /// Whether another window hides this spot on a surface.
-    func isCovered(_ support: String?, at x: CGFloat) -> Bool {
-        guard let support, let surface = piles[support]?.surface else { return false }
-        return !surface.isVisible(at: x)
+    /// The surface under a ball, or under the stack it is part of.
+    func base(of ball: Snowball) -> String? {
+        var current = ball
+        for _ in 0..<3 {
+            guard let lower = balls.first(where: { $0.id == current.restsOn }) else { break }
+            current = lower
+        }
+        return current.support
+    }
+
+    /// Windows in front of something standing on a surface. Things dropped or thrown fall in front of them all.
+    func cover(for support: String?) -> [CGRect] {
+        guard let support, let surface = piles[support]?.surface else { return [] }
+        return surface.cover
+    }
+
+    /// Whether a window is in front of this point of something standing on a surface.
+    func isHidden(_ support: String?, at point: CGPoint) -> Bool {
+        if let support, away.contains(support) { return true }
+        return cover(for: support).contains { $0.contains(point) }
+    }
+
+    func removeBodies(on id: String) {
+        balls.removeAll { base(of: $0) == id && $0.id != heldBall }
+        snowmen.removeAll { $0.support == id && $0.id != heldSnowman }
+    }
+
+    /// Keeps things in place on a window that moved while it was out of sight.
+    func moveBodies(on id: String, by distance: CGFloat) {
+        guard distance != 0 else { return }
+        let moved = Set(balls.filter { base(of: $0) == id }.map(\.id))
+        for index in balls.indices where moved.contains(balls[index].id) { balls[index].position.x += distance }
+        for index in snowmen.indices where snowmen[index].support == id { snowmen[index].position.x += distance }
     }
 
     private func rollablePile(at point: CGPoint) -> String? {
@@ -57,6 +86,7 @@ extension SnowSimulation {
         if let index = ball(at: point) {
             heldBall = balls[index].id
             balls[index].restsOn = nil
+            grabOffset = CGVector(dx: balls[index].position.x - point.x, dy: balls[index].position.y - point.y)
             return
         }
         guard let id = rollablePile(at: point), let pile = piles[id] else { return }
@@ -68,6 +98,7 @@ extension SnowSimulation {
             radius: radius, support: id
         ))
         heldBall = nextBodyID
+        grabOffset = .zero
     }
 
     private func release() {
@@ -94,13 +125,16 @@ extension SnowSimulation {
         separateBalls()
         bringStacksToLife()
         updateSnowmen(dt)
-        chat.update(dt, snowmen: &snowmen, busy: Set([heldSnowman].compactMap { $0 }), random: &random)
+        // Only those in plain sight and standing still chat, so nobody seems to talk to thin air.
+        let busy = snowmen.filter { $0.id == heldSnowman || $0.support == nil || isHidden($0.support, at: CGPoint(x: $0.position.x, y: $0.position.y + $0.height * 0.85)) }
+        chat.update(dt, snowmen: &snowmen, busy: Set(busy.map(\.id)), random: &random)
     }
 
     private func updateBalls(_ dt: CGFloat) {
         var broken: Set<Int> = []
         for index in balls.indices {
             var ball = balls[index]
+            if ball.id != heldBall, let base = base(of: ball), away.contains(base) { continue }
             var impact: CGFloat = 0
             if ball.id == heldBall, let pointer {
                 drag(&ball, to: pointer.position, dt: dt)
@@ -168,18 +202,23 @@ extension SnowSimulation {
         }
     }
 
-    private func drag(_ ball: inout Snowball, to target: CGPoint, dt: CGFloat) {
+    private func drag(_ ball: inout Snowball, to pointer: CGPoint, dt: CGFloat) {
         let before = ball.position
-        if let id = ball.support, let surface = piles[id]?.surface,
-           target.y < surface.baseline(at: ball.position.x) + ball.radius * 2 + 20 {
-            let step = min(max(target.x - ball.position.x, -3000 * dt), 3000 * dt)
+        let target = CGPoint(x: pointer.x + grabOffset.dx, y: pointer.y + grabOffset.dy)
+        // Pulling below the edge of a window or icon takes the ball down past it. The Dock and ground are solid.
+        let opened = Set(piles.values.map(\.surface).filter {
+            $0.kind != .dock && $0.kind != .ground && pointer.y < $0.baseline(at: ball.position.x) - 14
+        }.map(\.id))
+        if let id = ball.support, let surface = piles[id]?.surface, !opened.contains(id),
+           target.y < surface.baseline(at: ball.position.x) + ball.radius + 22 {
+            let step = min(max(target.x - ball.position.x, -9000 * dt), 9000 * dt)
             roll(&ball, by: step, on: id)
         } else {
             ball.support = nil
-            let pull = min(1, dt * 22)
+            let pull = 1 - exp(-60 * dt)
             ball.position.x += (target.x - ball.position.x) * pull
             ball.position.y += (target.y - ball.position.y) * pull
-            let landing = support(atX: ball.position.x, bottom: ball.position.y - ball.radius, previousBottom: before.y - ball.radius, passing: nil)
+            let landing = support(atX: ball.position.x, bottom: ball.position.y - ball.radius, previousBottom: before.y - ball.radius, passing: opened)
             if let landing { rest(&ball, on: landing) }
         }
         ball.velocity = smoothed(ball.velocity, from: before, to: ball.position, dt: dt)
@@ -261,7 +300,7 @@ extension SnowSimulation {
             }
             return impact
         }
-        guard let id = support(atX: ball.position.x, bottom: ball.position.y - ball.radius, previousBottom: previousBottom, passing: ball.passing) else { return 0 }
+        guard let id = support(atX: ball.position.x, bottom: ball.position.y - ball.radius, previousBottom: previousBottom, passing: Set([ball.passing].compactMap { $0 })) else { return 0 }
         rest(&ball, on: id)
         guard impact > 260 else { ball.velocity.dy = 0; return impact }
         for _ in 0..<min(8, Int(impact / 90)) {
@@ -280,7 +319,7 @@ extension SnowSimulation {
             let lower = balls[index]
             return lower.id != ball.id && lower.id != heldBall
                 && (lower.support != nil || lower.restsOn != nil)
-                && !isCovered(lower.support, at: lower.position.x)
+                && !isHidden(base(of: lower), at: lower.position)
                 && ball.radius <= lower.radius * 1.5
                 && abs(lower.position.x - ball.position.x) < lower.radius * tolerance
                 && ball.position.y > lower.position.y + lower.radius * 0.35
@@ -288,9 +327,9 @@ extension SnowSimulation {
         }.max { balls[$0].position.y < balls[$1].position.y }
     }
 
-    private func support(atX x: CGFloat, bottom: CGFloat, previousBottom: CGFloat, passing: String?) -> String? {
+    private func support(atX x: CGFloat, bottom: CGFloat, previousBottom: CGFloat, passing: Set<String>) -> String? {
         piles.compactMap { id, pile -> (id: String, floor: CGFloat)? in
-            guard id != passing, x >= pile.surface.start.x, x <= pile.surface.end.x, pile.surface.isVisible(at: x) else { return nil }
+            guard !passing.contains(id), x >= pile.surface.start.x, x <= pile.surface.end.x, pile.surface.isVisible(at: x) else { return nil }
             let floor = floor(of: pile, at: x)
             guard bottom <= floor, previousBottom >= floor - 1 else { return nil }
             return (id, floor)
@@ -330,7 +369,7 @@ extension SnowSimulation {
             )
             snowman.say(pick(SnowmanChat.births))
             snowmen.append(snowman)
-            chat.snowmanArrived()
+            chat.snowmanArrived(snowman.id)
             for step in 0..<26 {
                 let angle = CGFloat(step) / 26 * 2 * .pi
                 let center = CGPoint(x: snowman.position.x, y: snowman.position.y + snowman.height * 0.5)
@@ -344,11 +383,13 @@ extension SnowSimulation {
         var broken: Set<Int> = []
         for index in snowmen.indices {
             var snowman = snowmen[index]
+            if snowman.id != heldSnowman, let id = snowman.support, away.contains(id) { continue }
             var impact: CGFloat = 0
             snowman.age += dt
+            snowman.cheer = max(0, snowman.cheer - dt)
             let before = snowman.position
             if snowman.id == heldSnowman, let pointer {
-                let pull = min(1, dt * 20)
+                let pull = 1 - exp(-50 * dt)
                 snowman.position.x += (pointer.position.x + grabOffset.dx - before.x) * pull
                 snowman.position.y = max(0, before.y + (pointer.position.y + grabOffset.dy - before.y) * pull)
                 snowman.velocity = smoothed(snowman.velocity, from: before, to: snowman.position, dt: dt)
@@ -362,7 +403,7 @@ extension SnowSimulation {
                 snowman.velocity.dy = max(snowman.velocity.dy - Self.ballGravity * dt, -2400)
                 snowman.position.x += snowman.velocity.dx * dt
                 snowman.position.y += snowman.velocity.dy * dt
-                if let id = support(atX: snowman.position.x, bottom: snowman.position.y, previousBottom: before.y, passing: snowman.passing), snowman.velocity.dy <= 0 {
+                if let id = support(atX: snowman.position.x, bottom: snowman.position.y, previousBottom: before.y, passing: Set([snowman.passing].compactMap { $0 })), snowman.velocity.dy <= 0 {
                     impact = -snowman.velocity.dy
                     snowman.support = id
                     snowman.passing = nil

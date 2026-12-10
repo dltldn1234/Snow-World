@@ -5,6 +5,8 @@ struct SantaSleighView: View {
     let isEnabled: Bool
     /// Santa waits for the desktop to be in view instead of flying unseen behind a full-screen app.
     var isInView: () -> Bool = { true }
+    /// Window frames from the bottom left of the view. Santa passes behind them.
+    var windows: () -> [CGRect] = { [] }
     @State private var flight: SantaFlight?
 
     private static let firstDelay: Double = 8
@@ -15,6 +17,7 @@ struct SantaSleighView: View {
             if let flight {
                 TimelineView(.animation) { timeline in
                     SantaFlightFrame(flight: flight, time: timeline.date.timeIntervalSince(flight.startedAt), size: geometry.size)
+                        .mask { Path(sky(in: geometry.size)) }
                 }
             }
         }
@@ -39,13 +42,20 @@ struct SantaSleighView: View {
     }
 }
 
+private extension SantaSleighView {
+    func sky(in size: CGSize) -> CGPath {
+        let covers = windows().map { CGRect(x: $0.minX, y: size.height - $0.maxY, width: $0.width, height: $0.height) }
+        return .visible(in: CGRect(origin: .zero, size: size), behind: covers)
+    }
+}
+
 private struct SantaFlight {
     static let duration: Double = 12
     static let sparkleLife: Double = 2.2
 
     let startedAt = Date()
     let goesRight = Bool.random()
-    let altitude = Double.random(in: 0.2...0.3)
+    let altitude = Double.random(in: 0.13...0.17)
     let climb = Double.random(in: 0.07...0.13)
 
     /// A shallow arc that starts and ends off screen, in a top-left origin.

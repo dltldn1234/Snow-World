@@ -23,12 +23,19 @@ final class DesktopOverlayController: ObservableObject {
             Task { @MainActor in self?.refresh() }
         }
         guard observers.isEmpty else { return }
-        // React at once when entering or leaving a full-screen Space.
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        })
+        // React at once when windows switch, or when entering or leaving a full-screen Space.
+        let changes = [
+            NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification,
+        ]
+        for name in changes {
+            observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.surfaceService.windowsMayHaveChanged()
+                    self?.refresh()
+                }
+            })
+        }
     }
 
     func applyWinterWallpaper() {

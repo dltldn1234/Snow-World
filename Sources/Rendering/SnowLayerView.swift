@@ -16,7 +16,9 @@ final class SnowLayerView: NSView {
         var surface: SnowSurface?
     }
 
+    @MainActor
     private final class BallLayer {
+        let clip = ClippedLayer()
         let texture = CALayer()
         let shading = CALayer()
     }
@@ -126,6 +128,7 @@ final class SnowLayerView: NSView {
 
     private func renderParticles() {
         let particles = simulation.particles
+        let windows = simulation.windows
         while flakeLayers.count < particles.count {
             let layer = CALayer()
             layer.contents = Self.flakeImage
@@ -139,7 +142,10 @@ final class SnowLayerView: NSView {
             }
             let particle = particles[index]
             let diameter = particle.radius * 2.6
-            layer.isHidden = false
+            // Snow falls behind windows. Thrown clumps may cross the ones in the background, never the one in use.
+            let covers = particle.isClump ? windows.prefix(1) : windows[...]
+            layer.isHidden = covers.contains { $0.contains(particle.position) }
+            if layer.isHidden { continue }
             layer.position = particle.position
             if layer.bounds.width != diameter { layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter) }
             layer.opacity = particle.isClump ? 1 : Float(min(0.95, 0.4 + particle.radius * 0.17))
@@ -149,18 +155,22 @@ final class SnowLayerView: NSView {
     private func renderBalls() {
         let ids = Set(simulation.balls.map(\.id))
         for (id, layers) in ballLayers where !ids.contains(id) {
-            layers.texture.removeFromSuperlayer()
-            layers.shading.removeFromSuperlayer()
+            layers.clip.layer.removeFromSuperlayer()
             ballLayers[id] = nil
         }
         for ball in simulation.balls {
             let layers = ballLayers[ball.id] ?? makeBallLayer(ball.id)
-            let isHidden = simulation.isCovered(ball.support, at: ball.position.x)
+            let base = simulation.base(of: ball)
+            let isHeld = ball.id == simulation.heldBall
+            layers.clip.layer.isHidden = !isHeld && base.map(simulation.away.contains) == true
+            layers.clip.layer.zPosition = isHeld ? 1 : 0
+            let reach = ball.radius + 2
+            let box = CGRect(x: ball.position.x - reach, y: ball.position.y - reach, width: reach * 2, height: reach * 2)
+            layers.clip.update(box: box, behind: isHeld ? [] : simulation.cover(for: base))
             let bounds = CGRect(x: 0, y: 0, width: ball.radius * 2, height: ball.radius * 2)
             for layer in [layers.texture, layers.shading] {
                 layer.bounds = bounds
                 layer.position = ball.position
-                layer.isHidden = isHidden
             }
             // Only the surface turns; the light stays where it is.
             layers.texture.setAffineTransform(CGAffineTransform(rotationAngle: ball.rotation))
@@ -176,12 +186,16 @@ final class SnowLayerView: NSView {
         for snowman in simulation.snowmen {
             let layer = snowmanLayers[snowman.id] ?? {
                 let new = SnowmanLayer(id: snowman.id, scale: window?.backingScaleFactor ?? 2)
-                pileContainer.addSublayer(new.figure)
+                pileContainer.addSublayer(new.clip.layer)
                 bubbleContainer.addSublayer(new.bubble)
                 snowmanLayers[snowman.id] = new
                 return new
             }()
-            layer.update(snowman, isHidden: simulation.isCovered(snowman.support, at: snowman.position.x), in: bounds.size)
+            let isHeld = snowman.id == simulation.heldSnowman
+            layer.update(
+                snowman, isAway: !isHeld && snowman.support.map(simulation.away.contains) == true,
+                behind: isHeld ? [] : simulation.cover(for: snowman.support), windows: simulation.windows, in: bounds.size
+            )
         }
     }
 
@@ -189,8 +203,9 @@ final class SnowLayerView: NSView {
         let layers = BallLayer()
         layers.texture.contents = Self.ballTexture
         layers.shading.contents = Self.ballShading
-        pileContainer.addSublayer(layers.texture)
-        pileContainer.addSublayer(layers.shading)
+        layers.clip.layer.addSublayer(layers.texture)
+        layers.clip.layer.addSublayer(layers.shading)
+        pileContainer.addSublayer(layers.clip.layer)
         ballLayers[id] = layers
         return layers
     }
@@ -220,7 +235,12 @@ final class SnowLayerView: NSView {
         layers.body.lineWidth = 0.5
         layers.shade.fillColor = CGColor(srgbRed: 0.68, green: 0.80, blue: 0.92, alpha: 0.5)
         layers.body.addSublayer(layers.shade)
-        pileContainer.addSublayer(layers.body)
+        // Snow on a window that comes back fades in rather than popping up.
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.duration = 0.2
+        layers.body.add(fade, forKey: "fade")
+        pileContainer.insertSublayer(layers.body, at: 0)
         pileLayers[id] = layers
         return layers
     }

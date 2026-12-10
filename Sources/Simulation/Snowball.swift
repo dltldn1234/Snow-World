@@ -36,6 +36,11 @@ struct Snowman {
     /// -1 looks left, 1 looks right.
     var facing: CGFloat = 0
     var speech: Speech?
+    /// Someone is talking to it.
+    var isListening = false
+    /// Time left hopping for joy after a chat.
+    var cheer: CGFloat = 0
+    static let cheerDuration: CGFloat = 1.8
 
     struct Speech: Equatable {
         let text: String
