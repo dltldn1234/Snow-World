@@ -14,7 +14,7 @@ struct SnowSurface: Equatable {
     let maxDepth: CGFloat
     /// Windows in front of this surface, front to back. They hide whatever stands on it.
     var cover: [CGRect] = []
-    /// Minimized, on another Space or slid aside: everything on it waits, out of sight, until it returns.
+    /// On another Space: everything on it waits, out of sight, until it returns.
     var isAway = false
 
     var width: CGFloat { end.x - start.x }
@@ -41,6 +41,8 @@ struct SnowPile {
     /// Smoothed, because window positions arrive in uneven steps.
     var velocity: CGVector = .zero
     var lastSwing: (direction: CGFloat, time: CGFloat)?
+    /// Where the surface last held still, to notice when it drops away.
+    var restingY: CGFloat = 0
 
     var cellWidth: CGFloat { surface.width / CGFloat(depths.count) }
     var volume: CGFloat { depths.reduce(0, +) * cellWidth }
@@ -48,6 +50,7 @@ struct SnowPile {
     init(surface: SnowSurface) {
         self.surface = surface
         previousSurface = surface
+        restingY = surface.start.y
         let count = Self.cellCount(for: surface)
         depths = Array(repeating: 0, count: count)
         capacity = Self.capacity(for: surface, count: count)
@@ -118,7 +121,7 @@ final class SnowSimulation {
     var intensity: CGFloat = 0.72
     var isSnowing = true
     var accumulates = true {
-        didSet { if !accumulates { piles.removeAll(); dormant.removeAll(); balls.removeAll(); snowmen.removeAll() } }
+        didSet { if !accumulates { piles.removeAll(); dormant.removeAll(); slabs.removeAll(); balls.removeAll(); snowmen.removeAll() } }
     }
 
     private(set) var particles: [SnowParticle] = []
@@ -140,7 +143,11 @@ final class SnowSimulation {
     var wasPressed = false
     var nextBodyID = 0
 
-    /// Piles of windows that are minimized or on another Space, restored when they return.
+    /// Snow whose window left from under it, still in one piece while it falls.
+    var slabs: [SnowSlab] = []
+    private var mouseUpTime: CGFloat = 0
+
+    /// Piles of windows on another Space, restored when they return.
     private var dormant: [String: SnowPile] = [:]
     private var time: CGFloat = 0
     private var pendingFlakes: CGFloat = 0
@@ -165,8 +172,10 @@ final class SnowSimulation {
         time += dt
         windows = surfaces.first { $0.kind == .ground }?.cover ?? []
         clumpCount = particles.lazy.filter(\.isClump).count
+        mouseUpTime = isMouseDown ? 0 : mouseUpTime + dt
         if accumulates {
             follow(surfaces)
+            updateSlabs(dt)
             smoothingDelay -= dt
             let smooths = smoothingDelay <= 0
             if smooths { smoothingDelay = 0.1 }
@@ -210,32 +219,46 @@ final class SnowSimulation {
         let lost = piles.keys.filter { !ids.contains($0) }.sorted()
         for id in lost {
             guard let pile = piles.removeValue(forKey: id) else { continue }
-            // Several at once means a Space switch, where nothing should visibly fall.
-            if lost.count == 1, !away.contains(id) { collapse(pile) }
-            dormant[id] = pile
+            if away.contains(id) || (pile.surface.kind != .window && lost.count > 1) {
+                dormant[id] = pile
+            } else {
+                drop(pile)
+            }
         }
         if dormant.count > 64 { dormant.removeAll() }
 
         for surface in usable {
             if piles[surface.id] != nil {
                 piles[surface.id]?.follow(surface)
+                dropIfFloorFell(surface.id)
             } else {
                 var pile = dormant.removeValue(forKey: surface.id) ?? SnowPile(surface: surface)
                 moveBodies(on: surface.id, by: surface.start.x - pile.surface.start.x)
                 pile.follow(surface)
                 pile.previousSurface = surface
+                pile.restingY = surface.start.y
                 piles[surface.id] = pile
             }
         }
     }
 
-    private func collapse(_ pile: SnowPile) {
-        let stride = max(1, pile.depths.count / 40)
-        for index in Swift.stride(from: 0, to: pile.depths.count, by: stride) where pile.depths[index] > 1 {
-            let x = pile.x(ofCell: index)
-            guard pile.surface.isVisible(at: x) else { continue }
-            dropClump(at: CGPoint(x: x, y: pile.surface.baseline(at: x)), velocity: CGVector(dx: value(-15, 15), dy: 0))
+    /// A window that sinks quickly without being dragged is being minimized. Its snow stays behind in the air.
+    private func dropIfFloorFell(_ id: String) {
+        guard var pile = piles[id], pile.surface.kind == .window else { return }
+        let y = pile.surface.start.y
+        // A dragged window may still catch up with the pointer just after it is let go.
+        if mouseUpTime < 0.05 || abs(y - pile.previousSurface.start.y) < 1 || y > pile.restingY { pile.restingY = y }
+        if pile.restingY - y > 12 {
+            var left = pile
+            left.surface.start.y = pile.restingY
+            left.surface.end.y = pile.restingY
+            drop(left)
+            releaseBodies(from: id)
+            pile.depths = Array(repeating: 0, count: pile.depths.count)
+            pile.revision += 1
+            pile.restingY = y
         }
+        piles[id] = pile
     }
 
     private func settle(_ id: String, dt: CGFloat, smooths: Bool) {

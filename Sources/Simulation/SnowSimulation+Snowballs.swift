@@ -331,7 +331,7 @@ extension SnowSimulation {
         }.max { balls[$0].position.y < balls[$1].position.y }
     }
 
-    private func support(atX x: CGFloat, bottom: CGFloat, previousBottom: CGFloat, passing: Set<String>) -> String? {
+    func support(atX x: CGFloat, bottom: CGFloat, previousBottom: CGFloat, passing: Set<String>) -> String? {
         piles.compactMap { id, pile -> (id: String, floor: CGFloat)? in
             guard !passing.contains(id), x >= pile.surface.start.x, x <= pile.surface.end.x, pile.surface.isVisible(at: x) else { return nil }
             let floor = floor(of: pile, at: x)
@@ -432,6 +432,20 @@ extension SnowSimulation {
         }
         if let held = heldSnowman, broken.contains(held) { heldSnowman = nil }
         snowmen.removeAll { broken.contains($0.id) || $0.position.y < -400 }
+    }
+
+    /// Lets whatever stands on a surface fall past it.
+    func releaseBodies(from id: String) {
+        for index in balls.indices where balls[index].support == id && balls[index].id != heldBall {
+            balls[index].support = nil
+            balls[index].passing = id
+            balls[index].velocity = .zero
+        }
+        for index in snowmen.indices where snowmen[index].support == id && snowmen[index].id != heldSnowman {
+            snowmen[index].support = nil
+            snowmen[index].passing = id
+            snowmen[index].velocity = .zero
+        }
     }
 
     /// A hard shake throws off whatever stands on the window, too.

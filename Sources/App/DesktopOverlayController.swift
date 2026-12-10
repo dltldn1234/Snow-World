@@ -31,7 +31,7 @@ final class DesktopOverlayController: ObservableObject {
         for name in changes {
             observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    self?.surfaceService.windowsMayHaveChanged()
+                    self?.surfaceService.windowsMayHaveChanged(isSpaceChange: name == NSWorkspace.activeSpaceDidChangeNotification)
                     self?.refresh()
                 }
             })

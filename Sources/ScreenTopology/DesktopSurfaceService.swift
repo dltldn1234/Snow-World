@@ -5,13 +5,6 @@ import QuartzCore
 /// Finds what snow can land on: window tops, the Dock, desktop icons and the bottom of the screen.
 @MainActor
 final class DesktopSurfaceService {
-    private struct WindowFrame: Equatable {
-        let id: String
-        let number: Int
-        let pid: pid_t
-        let rect: CGRect
-    }
-
     private(set) var accessibilityPermissionGranted = false
     var surfaceCount: Int { windows.count + widgets.count + icons.count + (dockFrame == nil ? 0 : 1) }
 
@@ -19,11 +12,13 @@ final class DesktopSurfaceService {
     private var windows: [WindowFrame] = []
     /// Desktop widgets, which sit behind every window.
     private var widgets: [WindowFrame] = []
-    /// Windows that left the screen but still exist.
+    /// Windows that went to another Space. Their snow waits for them.
     private var awayWindows: [WindowFrame] = []
-    /// Set by a click on the wallpaper, which slides all windows aside. The window list reports that only once it is over.
-    private var windowsLeaveUntil: CFTimeInterval = 0
-    private var pressOnWallpaper: CGPoint?
+    /// Show Desktop has pushed the windows aside, or is about to.
+    private var isShowingDesktop = false
+    private var lastSpaceChange: CFTimeInterval = 0
+    private let reader = WindowReader()
+    private var regularApps: [pid_t: (isRegular: Bool, time: CFTimeInterval)] = [:]
     private var wasPressed = false
     private var dockFrame: CGRect?
     private var dockWindows: Set<Int> = []
@@ -86,10 +81,19 @@ final class DesktopSurfaceService {
         for window in windows {
             guard window.rect.intersects(frame),
                   window.rect.minY <= frame.minY + 1, window.rect.maxY >= frame.maxY - topInset - 1,
-                  NSRunningApplication(processIdentifier: window.pid)?.activationPolicy == .regular else { continue }
+                  isRegularApp(window.pid) else { continue }
             uncovered = Self.subtract(window.rect.minX...window.rect.maxX, from: uncovered)
         }
         return uncovered.reduce(0) { $0 + $1.upperBound - $1.lowerBound } < frame.width * 0.02
+    }
+
+    /// Remembered for a while, because looking it up can take long while apps are launching.
+    private func isRegularApp(_ pid: pid_t) -> Bool {
+        let now = CACurrentMediaTime()
+        if let known = regularApps[pid], now - known.time < 5 { return known.isRegular }
+        let isRegular = NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
+        regularApps[pid] = (isRegular, now)
+        return isRegular
     }
 
     /// Surfaces in the screen's own coordinates.
@@ -107,8 +111,7 @@ final class DesktopSurfaceService {
         let opaque = windows.filter { window in
             !NSScreen.screens.contains { window.rect.insetBy(dx: -1, dy: -1).contains($0.frame) }
         }
-        let areLeaving = CACurrentMediaTime() < windowsLeaveUntil
-        let solid = areLeaving ? [] : settled(opaque)
+        let solid = settled(opaque)
 
         func add(_ id: String, _ kind: SnowSurface.Kind, _ left: CGFloat, _ right: CGFloat, _ y: CGFloat, depth: CGFloat, behind covers: ArraySlice<WindowFrame>, isAway: Bool = false) {
             guard right - left > 12 else { return }
@@ -131,11 +134,12 @@ final class DesktopSurfaceService {
             ))
         }
 
-        for (index, window) in solid.enumerated() {
+        // Windows pushed aside still hide what is behind them, but leave their snow in the air.
+        for (index, window) in solid.enumerated() where !isShowingDesktop {
             // Inset past the rounded corners, where snow would hang in the air.
             add(window.id, .window, window.rect.minX + 9, window.rect.maxX - 9, window.rect.maxY, depth: 32, behind: solid.prefix(index))
         }
-        for window in awayWindows + (areLeaving ? opaque : []) {
+        for window in awayWindows {
             add(window.id, .window, window.rect.minX + 9, window.rect.maxX - 9, window.rect.maxY, depth: 32, behind: [], isAway: true)
         }
         if let dock = dockFrame, dock.intersects(screenFrame) {
@@ -159,103 +163,62 @@ final class DesktopSurfaceService {
 
     // MARK: - Windows
 
-    /// Every frame while something moves or a mouse button is down, otherwise about 15 times a second.
+    /// Every frame while something moves or a mouse button is down, otherwise about 30 times a second.
     private func readWindowsIfNeeded() {
         let now = CACurrentMediaTime()
-        watchWallpaperClicks(now)
-        let isActive = wasPressed || now - lastWindowChange < 0.6
-        guard now - lastWindowRead >= (isActive ? 0.004 : 1.0 / 20) else { return }
-        readWindows()
-    }
-
-    private func watchWallpaperClicks(_ now: CFTimeInterval) {
         let isPressed = NSEvent.pressedMouseButtons & 1 != 0
-        defer { wasPressed = isPressed }
-        guard isPressed != wasPressed else { return }
         // Whatever a click does to windows happens in the moments after it.
-        lastWindowChange = now
-        let point = NSEvent.mouseLocation
-        if isPressed {
-            pressOnWallpaper = !windows.isEmpty && revealsDesktopOnClick && isWallpaper(at: point) ? point : nil
-        } else if let start = pressOnWallpaper {
-            pressOnWallpaper = nil
-            if hypot(point.x - start.x, point.y - start.y) < 4 { windowsLeaveUntil = now + 0.7 }
-        }
-    }
-
-    private var revealsDesktopOnClick: Bool {
-        UserDefaults(suiteName: "com.apple.WindowManager")?.object(forKey: "EnableStandardClickToShowDesktop") as? Bool ?? true
-    }
-
-    private func isWallpaper(at point: CGPoint) -> Bool {
-        if dockFrame?.contains(point) == true || widgets.contains(where: { $0.rect.contains(point) }) { return false }
-        // An icon's name below it is part of it.
-        if icons.contains(where: { $0.insetBy(dx: -12, dy: 0).union($0.offsetBy(dx: 0, dy: -36)).contains(point) }) { return false }
-        let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-        let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(max(number, 0))) as? [[String: Any]]
-        return (info?.first?[kCGWindowLayer as String] as? Int ?? 0) < 0
+        if isPressed != wasPressed { lastWindowChange = now }
+        wasPressed = isPressed
+        let isActive = isPressed || now - lastWindowChange < 0.6
+        if now - lastWindowRead >= (isActive ? 0.004 : 1.0 / 30) { readWindows() } else { applyFinishedRead() }
     }
 
     /// Reads window positions at the next frame, for changes announced by the system.
-    func windowsMayHaveChanged() {
+    func windowsMayHaveChanged(isSpaceChange: Bool = false) {
         lastWindowRead = 0
         lastWindowChange = CACurrentMediaTime()
+        if isSpaceChange { lastSpaceChange = lastWindowChange }
     }
 
     private func readWindows() {
+        applyFinishedRead()
         let now = CACurrentMediaTime()
+        let checksAway = !awayWindows.isEmpty && now - lastAwayCheck > 1
+        guard reader.start(primaryTop: Self.primaryTop, listsAll: checksAway) else { return }
         lastWindowRead = now
-        let entries = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-        let primaryTop = Self.primaryTop
-        let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
-        dockWindows = Set(entries.compactMap { $0[kCGWindowLayer as String] as? Int == dockLevel ? $0[kCGWindowNumber as String] as? Int : nil })
-        let ownPID = getpid()
-        ownWindows = entries.reduce(into: [:]) { result, item in
-            guard item[kCGWindowOwnerPID as String] as? pid_t == ownPID, let number = item[kCGWindowNumber as String] as? Int,
-                  let bounds = item[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds) else { return }
-            result[number] = Self.flip(rect, primaryTop: primaryTop)
+        if checksAway { lastAwayCheck = now }
+        // Usually done within a millisecond, in time for this frame. During transitions the system may take
+        // hundreds, and the snow must not freeze meanwhile.
+        reader.wait(milliseconds: 3)
+        applyFinishedRead()
+    }
+
+    private func applyFinishedRead() {
+        guard let read = reader.take() else { return }
+        let now = CACurrentMediaTime()
+        let hadOverlay = !ownWindows.isEmpty
+        ownWindows = read.ownWindows
+        dockWindows = read.dockWindows
+        if let existing = read.existing {
+            let shown = Set(read.windows.map(\.number))
+            let vanished = windows.filter { !shown.contains($0.number) }
+            // Hidden or minimized windows vanish where they stand; those of another Space slide out first.
+            let isSpaceChange = now - lastSpaceChange < 0.5 || !hadOverlay || ownWindows.isEmpty
+                || (vanished.count > 1 && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            let moved = vanished.filter { isSpaceChange || !Self.isMostlyOnScreen($0.rect) }
+            awayWindows = (moved + awayWindows).filter { !shown.contains($0.number) && existing.contains($0.number) }
         }
-        // The snow overlay sits above layer 0, so it never counts as a window here.
-        let updated = Self.frames(in: entries, primaryTop: primaryTop) { $0 == 0 }
-        let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
-        let updatedWidgets = Self.frames(in: entries, primaryTop: primaryTop) { $0 > iconLevel && $0 < iconLevel + 10 }
-            .filter { $0.rect.width < 900 && $0.rect.height >= 100 }
-        if Set(updated.map(\.number)) != Set(windows.map(\.number)) {
-            // The slide is over, or never was one.
-            windowsLeaveUntil = 0
-            let shown = Set(updated.map(\.number))
-            let candidates = (windows + awayWindows).filter { !shown.contains($0.number) }
-            awayWindows = Self.existing(candidates)
-        } else if !awayWindows.isEmpty, now - lastAwayCheck > 1 {
-            lastAwayCheck = now
-            awayWindows = Self.existing(awayWindows)
-        }
-        if updated != windows || updatedWidgets != widgets {
-            windows = updated
-            widgets = updatedWidgets
+        if read.windows != windows || read.widgets != widgets || read.isShowingDesktop != isShowingDesktop {
+            windows = read.windows
+            widgets = read.widgets
+            isShowingDesktop = read.isShowingDesktop
             lastWindowChange = now
         }
     }
 
-    private static func existing(_ windows: [WindowFrame]) -> [WindowFrame] {
-        guard !windows.isEmpty else { return [] }
-        let all = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-        let numbers = Set(all.compactMap { $0[kCGWindowNumber as String] as? Int })
-        return windows.filter { numbers.contains($0.number) }
-    }
-
-    private static func frames(in entries: [[String: Any]], primaryTop: CGFloat, where isIncluded: (Int) -> Bool) -> [WindowFrame] {
-        entries.compactMap { item in
-            guard let layer = item[kCGWindowLayer as String] as? Int, isIncluded(layer),
-                  (item[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
-                  let number = item[kCGWindowNumber as String] as? Int,
-                  let pid = item[kCGWindowOwnerPID as String] as? pid_t,
-                  let bounds = item[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds),
-                  rect.width >= 100, rect.height >= 60 else { return nil }
-            return WindowFrame(id: "window-\(number)", number: number, pid: pid, rect: flip(rect, primaryTop: primaryTop))
-        }
+    private static func isMostlyOnScreen(_ rect: CGRect) -> Bool {
+        NSScreen.screens.contains { $0.frame.intersection(rect).width > rect.width / 2 }
     }
 
     // MARK: - Dock
@@ -263,6 +226,8 @@ final class DesktopSurfaceService {
     /// The Dock's window spans the display, but only its visible bar takes clicks, so asking which window is
     /// under a few points finds the bar's exact edges. Needs no permission.
     private func measureDock() -> CGRect? {
+        // The system answers slowly while windows are in motion, which would hold up the snow.
+        if dockFrame != nil, CACurrentMediaTime() - lastWindowChange < 0.6 { return dockFrame }
         guard !dockWindows.isEmpty,
               let screen = NSScreen.screens.first(where: { $0.visibleFrame.minY - $0.frame.minY > 20 }) else { return nil }
         let frame = screen.frame
@@ -321,6 +286,104 @@ final class DesktopSurfaceService {
             if covered.lowerBound > span.lowerBound { rest.append(span.lowerBound...covered.lowerBound) }
             if covered.upperBound < span.upperBound { rest.append(covered.upperBound...span.upperBound) }
             return rest
+        }
+    }
+}
+
+private struct WindowFrame: Equatable, Sendable {
+    let id: String
+    let number: Int
+    let pid: pid_t
+    let rect: CGRect
+}
+
+/// Asks the system for its windows away from the main thread, one request at a time.
+private final class WindowReader: @unchecked Sendable {
+    struct Result: Sendable {
+        var windows: [WindowFrame] = []
+        var widgets: [WindowFrame] = []
+        var ownWindows: [Int: CGRect] = [:]
+        var dockWindows: Set<Int> = []
+        var isShowingDesktop = false
+        /// Every window there is, shown or not. Only listed when windows came or went, or on request.
+        var existing: Set<Int>?
+    }
+
+    private let queue = DispatchQueue(label: "SnowWorld.windows", qos: .userInteractive)
+    private let lock = NSLock()
+    private var isBusy = false
+    private var result: Result?
+    private var finished = DispatchSemaphore(value: 0)
+    /// Only used on `queue`.
+    private var lastNumbers: Set<Int> = []
+
+    /// Returns false while an earlier request is unanswered or its result has not been taken.
+    func start(primaryTop: CGFloat, listsAll: Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isBusy, result == nil else { return false }
+        isBusy = true
+        let finished = DispatchSemaphore(value: 0)
+        self.finished = finished
+        queue.async { [self] in
+            let new = read(primaryTop: primaryTop, listsAll: listsAll)
+            lock.lock()
+            result = new
+            isBusy = false
+            lock.unlock()
+            finished.signal()
+        }
+        return true
+    }
+
+    func wait(milliseconds: Int) { _ = finished.wait(timeout: .now() + .milliseconds(milliseconds)) }
+
+    func take() -> Result? {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { result = nil }
+        return result
+    }
+
+    private func read(primaryTop: CGFloat, listsAll: Bool) -> Result {
+        let entries = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
+        let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
+        let ownPID = getpid()
+        var new = Result()
+        for item in entries {
+            guard let number = item[kCGWindowNumber as String] as? Int, let layer = item[kCGWindowLayer as String] as? Int else { continue }
+            if layer == dockLevel { new.dockWindows.insert(number) }
+            // The window manager covers the display with a helper for as long as Show Desktop lasts.
+            if layer > 0, layer < dockLevel, item[kCGWindowOwnerName as String] as? String == "WindowManager" { new.isShowingDesktop = true }
+            if item[kCGWindowOwnerPID as String] as? pid_t == ownPID, let bounds = item[kCGWindowBounds as String] as? NSDictionary,
+               let rect = CGRect(dictionaryRepresentation: bounds) {
+                new.ownWindows[number] = DesktopSurfaceService.flip(rect, primaryTop: primaryTop)
+            }
+        }
+        // The snow overlay sits above layer 0, so it never counts as a window here.
+        new.windows = Self.frames(in: entries, primaryTop: primaryTop) { $0 == 0 }
+        new.widgets = Self.frames(in: entries, primaryTop: primaryTop) { $0 > iconLevel && $0 < iconLevel + 10 }
+            .filter { $0.rect.width < 900 && $0.rect.height >= 100 }
+        let numbers = Set(new.windows.map(\.number))
+        if listsAll || numbers != lastNumbers {
+            let all = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+            new.existing = Set(all.compactMap { $0[kCGWindowNumber as String] as? Int })
+        }
+        lastNumbers = numbers
+        return new
+    }
+
+    private static func frames(in entries: [[String: Any]], primaryTop: CGFloat, where isIncluded: (Int) -> Bool) -> [WindowFrame] {
+        entries.compactMap { item in
+            guard let layer = item[kCGWindowLayer as String] as? Int, isIncluded(layer),
+                  (item[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  let number = item[kCGWindowNumber as String] as? Int,
+                  let pid = item[kCGWindowOwnerPID as String] as? pid_t,
+                  let bounds = item[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds),
+                  rect.width >= 100, rect.height >= 60 else { return nil }
+            return WindowFrame(id: "window-\(number)", number: number, pid: pid, rect: DesktopSurfaceService.flip(rect, primaryTop: primaryTop))
         }
     }
 }
