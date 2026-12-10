@@ -8,6 +8,7 @@ struct SnowmanChat {
     private var lines: [String] = []
     private var nextLine = 0
     private var wait: CGFloat = 2.5
+    private var newcomer: Int?
     private var unusedDialogues: [[String]] = []
     private var unusedThoughts: [String] = []
 
@@ -17,7 +18,7 @@ struct SnowmanChat {
             speech.remaining -= dt
             snowmen[index].speech = speech.remaining > 0 ? speech : nil
         }
-        if isTalking, speakers.contains(where: { id in busy.contains(id) || !snowmen.contains { $0.id == id } }) { stop(wait: 4) }
+        if isTalking, speakers.contains(where: { id in busy.contains(id) || !snowmen.contains { $0.id == id } }) { stop(&snowmen, wait: 3) }
 
         wait -= dt
         guard wait <= 0 else { return }
@@ -25,9 +26,13 @@ struct SnowmanChat {
     }
 
     /// Makes newly met snowmen greet each other soon.
-    mutating func snowmanArrived() { if !isTalking { wait = min(wait, 2.2) } }
+    mutating func snowmanArrived(_ id: Int) {
+        newcomer = id
+        if !isTalking { wait = min(wait, 2.2) }
+    }
 
-    private mutating func stop(wait: CGFloat) {
+    private mutating func stop(_ snowmen: inout [Snowman], wait: CGFloat) {
+        for index in snowmen.indices { snowmen[index].isListening = false }
         isTalking = false
         speakers = []
         self.wait = wait
@@ -35,19 +40,34 @@ struct SnowmanChat {
 
     private mutating func begin(_ snowmen: inout [Snowman], busy: Set<Int>, random: inout SeededGenerator) {
         let available = snowmen.filter { !busy.contains($0.id) && $0.speech == nil && $0.age > 1 }.map(\.id)
-        guard let first = available.randomElement(using: &random) else { wait = 2; return }
+        if let id = newcomer, let arrival = snowmen.first(where: { $0.id == id }), snowmen.count > 1, !busy.contains(id) {
+            // Let it finish introducing itself, then whoever is nearest says hello.
+            guard available.contains(id) else { wait = 0.4; return }
+            newcomer = nil
+            let host = snowmen.filter { $0.id != id && available.contains($0.id) }
+                .min { abs($0.position.x - arrival.position.x) < abs($1.position.x - arrival.position.x) }
+            if let host, let greeting = Self.greetings.randomElement(using: &random) {
+                start(greeting, between: [host.id, id], &snowmen, random: &random)
+                return
+            }
+        }
+        guard let first = available.randomElement(using: &random) else { wait = 1; return }
         guard let second = available.filter({ $0 != first }).randomElement(using: &random) else {
             if unusedThoughts.isEmpty { unusedThoughts = Self.thoughts.shuffled(using: &random) }
             if let index = snowmen.firstIndex(where: { $0.id == first }) {
                 snowmen[index].facing = 0
                 snowmen[index].say(unusedThoughts.removeLast())
             }
-            wait = .random(in: 12...24, using: &random)
+            wait = .random(in: 8...16, using: &random)
             return
         }
         if unusedDialogues.isEmpty { unusedDialogues = Self.dialogues.shuffled(using: &random) }
-        speakers = [first, second]
-        lines = unusedDialogues.removeLast()
+        start(unusedDialogues.removeLast(), between: [first, second], &snowmen, random: &random)
+    }
+
+    private mutating func start(_ dialogue: [String], between ids: [Int], _ snowmen: inout [Snowman], random: inout SeededGenerator) {
+        speakers = ids
+        lines = dialogue
         nextLine = 0
         isTalking = true
         speakNextLine(&snowmen, random: &random)
@@ -57,43 +77,85 @@ struct SnowmanChat {
         guard nextLine < lines.count,
               let speaker = snowmen.firstIndex(where: { $0.id == speakers[nextLine % 2] }),
               let listener = snowmen.firstIndex(where: { $0.id == speakers[(nextLine + 1) % 2] }) else {
-            stop(wait: .random(in: 6...14, using: &random))
+            for index in snowmen.indices where speakers.contains(snowmen[index].id) { snowmen[index].cheer = Snowman.cheerDuration }
+            stop(&snowmen, wait: .random(in: 3.5...7, using: &random))
             return
         }
         let direction: CGFloat = snowmen[listener].position.x >= snowmen[speaker].position.x ? 1 : -1
         snowmen[speaker].facing = direction
         snowmen[listener].facing = -direction
+        snowmen[speaker].isListening = false
+        snowmen[listener].isListening = true
         snowmen[speaker].say(lines[nextLine])
         wait = (snowmen[speaker].speech?.remaining ?? 2) + 0.35
         nextLine += 1
     }
 
-    static let births = ["짠! 나 태어났어!", "안녕! 눈사람이야!", "우와, 여기 어디야?", "짜잔~ 반가워!"]
-    static let lifted = ["어어, 어디 가!", "우와, 난다!", "살살 들어 줘!", "높은 데는 무서워…"]
-    static let landed = ["휴, 착륙 성공!", "여기 전망 좋은데?", "다음엔 살살 부탁해."]
-    static let tossed = ["으아아 떨어진다!", "흔들지 마아아!", "안 돼애애~!"]
+    static let births = ["짠! 나 태어났어 🎉", "안녕! 눈사람이야 ⛄️", "우와~ 여기 어디야? 👀", "짜잔~ 반가워! 💙", "나 불렀어? 히히 😆", "뿅! 등장이요~ ✨"]
+    static let lifted = ["어어~ 어디 가! 😳", "우와아 난다! 🪽", "살살 들어 줘~ 🥺", "높은 데는 무서워ㅠㅠ 😱", "비행기 태워 주는 거야? ✈️", "꺄~ 간지러워 ㅋㅋㅋ"]
+    static let landed = ["휴~ 착륙 성공! 😮‍💨", "여기 전망 좋은데? 🤩", "엉덩이 쿵! 🍑", "한 번 더! 한 번 더! 🙌", "새집이다~! 🏠"]
+    static let tossed = ["으아아 떨어진다! 😱", "흔들지 마아아~ 😵‍💫", "안 돼애애~! 🙀", "지진이야?! 🫨"]
+
+    static let greetings: [[String]] = [
+        ["앗, 새 친구다! 안녕! 👋", "안녕! 나랑 놀아 줄 거야? 🥹", "당연하지! 오늘부터 친구야 💙"],
+        ["어서 와! 기다렸어 🤗", "진짜? 나를? 😳", "응! 혼자는 심심했단 말이야~"],
+        ["우와, 너 되게 동글동글하다! 😍", "헤헤, 너도 동글동글해! ⚪️", "우리 완전 닮았어 ㅋㅋㅋ"],
+        ["반가워! 악수할래? 🤝", "좋아! 근데 손이 안 닿아 ㅠㅠ", "그럼 마음으로 악수! 💞"],
+        ["헉 귀여운 애 왔다! 🫢", "나? 나 말하는 거야? ☺️", "그럼 너 말고 누구겠어!"],
+        ["신입이야? 🧐", "네! 태어난 지 3초 됐어요! 🐣", "귀여워~ 내가 잘해 줄게!"],
+    ]
 
     static let dialogues: [[String]] = [
-        ["안녕! 너도 방금 만들어졌어?", "응! 아직 몸이 좀 차가워.", "우린 원래 차가워.", "아, 맞네."],
-        ["코가 당근이네?", "너도 당근이야.", "그럼 우리 쌍둥이야?", "당근이지!"],
-        ["오늘 눈 진짜 많이 온다.", "그러게, 친척들이 다 내려오네.", "인사는 언제 다 하지?"],
-        ["여름에 뭐 할 거야?", "…그 얘긴 하지 말자.", "미안."],
-        ["저 화살표 보여?", "아까 나를 굴린 손이야.", "우리 엄마네!"],
-        ["산타 봤어?", "방금 지나간 것 같은데?", "선물은?", "바빠 보이더라."],
-        ["나 좀 살찐 것 같지 않아?", "눈이 쌓인 거야.", "역시 넌 좋은 친구야."],
-        ["여기 주인은 일만 하나 봐.", "쉬라고 말해 줄까?", "저기요! 물 한 잔 마시고 해요!"],
-        ["저 창문은 따뜻해 보여.", "절대 들어가지 마.", "왜?", "우리 눈사람이잖아."],
-        ["눈싸움할래?", "우리 몸으로?", "…취소할게."],
-        ["별이 참 예쁘다.", "그거 눈송이야.", "더 예쁘네."],
-        ["꿈이 뭐야?", "얼음 조각상!", "오, 출세하겠네."],
-        ["창이 흔들리면 어떡하지?", "꽉 잡아!", "우리 손이 나뭇가지인데?"],
-        ["배고프다.", "뭐 먹고 싶어?", "팥빙수.", "그거 거의 가족이야."],
-        ["감기 걸린 것 같아.", "열 나?", "열 나면 큰일 나지!"],
-        ["우리 오래오래 여기 있자.", "좋아. 봄이 올 때까지!", "봄은 천천히 오라고 하자."],
+        // 눈사람 농담
+        ["있잖아, 비밀 하나 말해 줄까? 🤫", "뭔데 뭔데?! 👀", "나 사실... 눈이야 ❄️", "헉! 나도!! 😱"],
+        ["코가 당근이네? 🥕", "너도 당근이야 ㅋㅋ", "그럼 우리 쌍둥이야?", "당근이지! 🥕🥕"],
+        ["여름에 뭐 할 거야? ☀️", "쉿!! 그 단어 금지야 🙅", "앗 미안ㅋㅋㅋ"],
+        ["나 좀 살찐 것 같지 않아? 🥺", "아냐~ 눈 쌓인 거야! ❄️", "역시 내 친구 🥹💙"],
+        ["감기 걸린 것 같아 🤧", "열 나?! 🌡️", "열 나면 큰일 나지!! 🫠"],
+        ["꿈이 뭐야? ✨", "얼음 조각상! 🧊", "오~ 완전 출세하겠는데? 😎"],
+        ["나 잡아 봐라~! 🏃", "우리 다리 없잖아 ㅋㅋㅋ", "그럼 비긴 걸로! 🤝"],
+        ["너 어디서 왔어? ☁️", "하늘에서! 너는?", "헐 나도! 우리 동네 친구네 😆"],
+        // 먹는 얘기
+        ["배고프다~ 🤤", "뭐 먹고 싶어?", "팥빙수! 🍧", "야 그거 거의 가족이야!! 😨"],
+        ["눈송이 먹어 봤어? ❄️", "응! 바닐라 맛이야 🍦", "진짜? 난 구름 맛이던데! ☁️"],
+        ["붕어빵 먹을래? 🐟", "뜨거워서 못 먹어 ㅠㅠ", "그럼 냄새만 킁킁~ 👃"],
+        ["핫초코 마실래? ☕️", "그거 마시면 나 구멍 나! 🕳️", "앗! 아이스초코로 줄게 🧊"],
+        ["떡볶이 vs 치킨! 🍗", "음~ 냉면! 🍜", "보기에 없잖아 ㅋㅋㅋ"],
+        // 놀이
+        ["가위바위보 하자! ✊", "가위바위~ 보! 🖐️", "우린 맨날 똑같이 내네 ㅋㅋ"],
+        ["눈싸움할래? 😏", "우리 몸으로? 😨", "아ㅋㅋㅋ 취소 취소!"],
+        ["하나 둘 셋 하면 웃기! 😐", "하나, 둘... 푸하하! 🤣", "아 벌써 웃으면 어떡해 ㅋㅋㅋ"],
+        ["끝말잇기 하자! 눈사람! ⛄️", "람... 람... 람보르기니! 🏎️", "니... 니가 이겼다 🏳️"],
+        ["숨바꼭질하자! 🙈", "좋아! 나 하얀 데 숨을게!", "여기 다 하얗잖아 ㅋㅋㅋ"],
+        ["수수께끼! 세상에서 제일 추운 바다는? 🌊", "음~ 썰렁해! 🥶", "정답ㅋㅋㅋ 어떻게 알았어?!"],
+        ["노래 불러 줄까? 🎤", "좋아좋아! 👏", "눈눈눈~ 눈사람~ 🎶", "앙코르! 앙코르! 🙌"],
+        ["춤출래? 💃", "흔들흔들~ 🕺", "우와 너 좀 추는데?! 🔥"],
+        // 다정한 말
+        ["너 목도리 진짜 예쁘다! 🧣", "정말? 네 것도 귀여워! 💕", "우리 완전 멋쟁이야 😎"],
+        ["네가 있어서 참 좋아 💙", "갑자기? 부끄럽게~ 🙈", "볼 빨개졌다 ㅋㅋ", "추워서 그래! 😳"],
+        ["에취! 🤧", "괜찮아? 안아 줄까? 🫂", "응! 시원해서 좋다~ 😌"],
+        ["졸려~ 😪", "내가 옆에 있을게, 자도 돼 🌙", "녹으면 깨워 줘~ 💤"],
+        ["우리 오래오래 같이 있자 🥹", "좋아! 봄 올 때까지! 🌸", "봄아 천천히 와~! 🙏"],
+        ["오늘 기분 어때? 😊", "최고! 너 만나서! 💖", "꺄~ 심쿵 🫶"],
+        // 겨울
+        ["오늘 눈 진짜 많이 온다! 🌨️", "친척들이 다 내려오네 ㅋㅋ", "인사는 언제 다 하지? 👋👋👋"],
+        ["산타 봤어?! 🎅", "방금 슝~ 지나갔어! 🛷", "내 선물은?! 🎁", "착한 일 더 하래 ㅋㅋㅋ"],
+        ["별 진짜 예쁘다 ⭐️", "그거 눈송이야 ㅋㅋ ❄️", "더 예쁘네! 🤩"],
+        ["크리스마스 소원 빌었어? 🎄", "응! 안 녹게 해 주세요 🙏", "헐 나도 그거 빌었는데!"],
+        ["루돌프 코는 왜 빨개? 🦌", "추워서? 🥶", "그럼 내 코는 왜 주황색이야? 🥕"],
+        // 컴퓨터 위에서
+        ["저 화살표 보여? 🖱️", "아까 나 굴려 준 손이야!", "엄마~~! 🥹"],
+        ["여기 주인은 일만 하나 봐 💻", "쉬라고 말해 줄까?", "저기요! 물 한 잔 하고 해요~ 💧"],
+        ["저 창은 따뜻해 보인다 🔥", "절대 들어가지 마! 🙅", "왜? 앗, 우리 눈사람이지 ㅋㅋ"],
+        ["창이 흔들리면 어떡해? 😨", "꽉 잡아! 💪", "우리 손 나뭇가지인데?! 🌿"],
+        ["폴더가 왜 이렇게 많아? 📁", "쉿! 정리 안 한 거야 🤫", "다 들리겠다 ㅋㅋㅋ"],
+        ["인터넷 빠르다~ 🚀", "우리도 검색해 볼까? 🔍", "'안 녹는 법' 검색! ⌨️"],
+        ["주인 멋있지 않아? 😎", "응! 우리를 만들었잖아 ✨", "파이팅~! 📣💙"],
     ]
 
     static let thoughts = [
-        "친구가 있으면 좋겠다…", "눈덩이 세 개만 더 쌓아 줄래?", "오늘 날씨 최고!", "룰루랄라~",
-        "여기 시원하고 좋다.", "누가 내 코 먹으면 안 되는데.", "잠깐 쉬어 가는 건 어때?", "조금 심심한걸.",
+        "친구 있으면 좋겠다~ 🥺", "눈덩이 세 개만 더 쌓아 줘! ⛄️", "오늘 날씨 최고! ❄️", "룰루랄라~ 🎶", "여기 시원하고 좋다~ 😌",
+        "내 코 먹으면 안 돼! 🥕", "잠깐 쉬었다 할까? ☕️", "심심해애~ 🫠", "나 좀 귀여운 듯? 😎", "멍~ 😶", "하나, 둘, 하나, 둘! 🏋️",
+        "주인 파이팅! 📣", "눈송이 세는 중... 백스물하나! 🔢", "누가 나 불렀나? 👂",
     ]
 }

@@ -281,4 +281,85 @@ final class SnowSimulationTests: XCTestCase {
         XCTAssertGreaterThan(simulation.snowmen[0].facing, 0)
         XCTAssertLessThan(simulation.snowmen[1].facing, 0)
     }
+
+    func testNewSnowmanIsGreetedAndBothCheer() {
+        let simulation = simulationWithBalls([])
+        simulation.snowmen = [
+            Snowman(id: 1, position: CGPoint(x: 250, y: 60), radius: 24, support: "dock"),
+            Snowman(id: 2, position: CGPoint(x: 550, y: 60), radius: 24, support: "dock"),
+        ]
+        simulation.chat.snowmanArrived(2)
+        var firstLine: String?
+        var cheered: Set<Int> = []
+        for _ in 0..<(60 * 25) {
+            simulation.step(1.0 / 60, surfaces: dockAndGround)
+            firstLine = firstLine ?? simulation.snowmen[0].speech?.text
+            for snowman in simulation.snowmen where snowman.cheer > 0 { cheered.insert(snowman.id) }
+        }
+        XCTAssertTrue(SnowmanChat.greetings.contains { $0.first == firstLine })
+        XCTAssertEqual(cheered, [1, 2])
+    }
+
+    func testHiddenSnowmanStaysOutOfConversations() {
+        let simulation = simulationWithBalls([])
+        simulation.snowmen = [
+            Snowman(id: 1, position: CGPoint(x: 250, y: 60), radius: 24, support: "dock"),
+            Snowman(id: 2, position: CGPoint(x: 550, y: 60), radius: 24, support: "dock"),
+        ]
+        var surfaces = dockAndGround
+        for index in surfaces.indices { surfaces[index].cover = [CGRect(x: 450, y: 80, width: 300, height: 300)] }
+        for _ in 0..<(60 * 20) {
+            simulation.step(1.0 / 60, surfaces: surfaces)
+            XCTAssertNil(simulation.snowmen.first { $0.id == 2 }?.speech)
+            XCTAssertFalse(simulation.chat.isTalking)
+        }
+    }
+
+    func testHeldBallIsPulledDownPastAWindowButNotTheDock() throws {
+        let simulation = simulationWithBalls([Snowball(id: 101, position: CGPoint(x: 400, y: 320), radius: 20, support: "window")])
+        let surfaces = [surface(y: 300)] + dockAndGround
+        simulation.step(1.0 / 60, surfaces: surfaces)
+        simulation.balls = [Snowball(id: 101, position: CGPoint(x: 400, y: 320), radius: 20, support: "window")]
+        for frame in 0...60 {
+            simulation.pointer = SnowPointer(position: CGPoint(x: 400, y: 320 - CGFloat(frame) * 3), isPressed: true)
+            simulation.step(1.0 / 60, surfaces: surfaces)
+        }
+        XCTAssertEqual(try XCTUnwrap(simulation.balls.first).position.y, 140, accuracy: 8)
+        for _ in 0..<30 {
+            simulation.pointer = SnowPointer(position: CGPoint(x: 400, y: 5), isPressed: true)
+            simulation.step(1.0 / 60, surfaces: surfaces)
+        }
+        XCTAssertEqual(simulation.balls.first?.support, "dock")
+    }
+
+    func testSnowmanWaitsForAWindowThatIsAway() throws {
+        let simulation = simulationWithBalls([])
+        run(simulation, seconds: 0.1, surfaces: [surface(y: 300)] + dockAndGround)
+        simulation.snowmen = [Snowman(id: 1, position: CGPoint(x: 400, y: 300), radius: 24, support: "window")]
+        var away = surface(y: 300)
+        away.isAway = true
+        run(simulation, seconds: 3, surfaces: [away] + dockAndGround)
+        XCTAssertNil(simulation.piles["window"])
+        run(simulation, seconds: 0.5, surfaces: [surface(x: 250...650, y: 340)] + dockAndGround)
+        let snowman = try XCTUnwrap(simulation.snowmen.first)
+        XCTAssertEqual(snowman.support, "window")
+        XCTAssertEqual(snowman.position.x, 450, accuracy: 1)
+        XCTAssertEqual(snowman.position.y, 340, accuracy: 3)
+    }
+
+    func testLinesDoNotEndStiffly() {
+        let all = (SnowmanChat.dialogues + SnowmanChat.greetings).flatMap { $0 } + SnowmanChat.thoughts
+            + SnowmanChat.births + SnowmanChat.lifted + SnowmanChat.landed + SnowmanChat.tossed
+        XCTAssertEqual(all.filter { $0.hasSuffix(".") }, [])
+    }
+
+    func testDroppedBallFallsInFrontOfWindowsAndRestsBehindThem() throws {
+        let simulation = simulationWithBalls([Snowball(id: 101, position: CGPoint(x: 400, y: 150), radius: 20)])
+        var surfaces = dockAndGround
+        for index in surfaces.indices { surfaces[index].cover = [CGRect(x: 200, y: 90, width: 400, height: 300)] }
+        simulation.step(1.0 / 60, surfaces: surfaces)
+        XCTAssertTrue(simulation.cover(for: simulation.base(of: try XCTUnwrap(simulation.balls.first))).isEmpty)
+        run(simulation, seconds: 2, surfaces: surfaces)
+        XCTAssertFalse(simulation.cover(for: simulation.base(of: try XCTUnwrap(simulation.balls.first))).isEmpty)
+    }
 }

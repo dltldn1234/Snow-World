@@ -12,6 +12,10 @@ struct SnowSurface: Equatable {
     /// Parts of the edge, in absolute x, that nothing in front covers.
     var visible: [ClosedRange<CGFloat>]
     let maxDepth: CGFloat
+    /// Windows in front of this surface, front to back. They hide whatever stands on it.
+    var cover: [CGRect] = []
+    /// Minimized, on another Space or slid aside: everything on it waits, out of sight, until it returns.
+    var isAway = false
 
     var width: CGFloat { end.x - start.x }
 
@@ -126,6 +130,9 @@ final class SnowSimulation {
     var snowmen: [Snowman] = []
     var chat = SnowmanChat()
     var heldBall: Int?
+    /// Every window on screen, front to back.
+    private(set) var windows: [CGRect] = []
+    private(set) var away: Set<String> = []
     var heldSnowman: Int?
     var grabOffset: CGVector = .zero
     var wasPressed = false
@@ -154,6 +161,7 @@ final class SnowSimulation {
         let dt = CGFloat(min(max(elapsed, 0), 1.0 / 20.0))
         guard dt > 0 else { return }
         time += dt
+        windows = surfaces.first { $0.kind == .ground }?.cover ?? []
         clumpCount = particles.lazy.filter(\.isClump).count
         if accumulates {
             follow(surfaces)
@@ -191,13 +199,17 @@ final class SnowSimulation {
     // MARK: - Surfaces
 
     private func follow(_ surfaces: [SnowSurface]) {
-        let usable = surfaces.filter { $0.width >= SnowPile.targetCellWidth }
+        let usable = surfaces.filter { $0.width >= SnowPile.targetCellWidth && !$0.isAway }
         let ids = Set(usable.map(\.id))
+        let nowAway = Set(surfaces.filter(\.isAway).map(\.id))
+        // Closed while out of sight: what stood there is gone with it.
+        for id in away where !nowAway.contains(id) && !ids.contains(id) { removeBodies(on: id) }
+        away = nowAway
         let lost = piles.keys.filter { !ids.contains($0) }.sorted()
         for id in lost {
             guard let pile = piles.removeValue(forKey: id) else { continue }
             // Several at once means a Space switch, where nothing should visibly fall.
-            if lost.count == 1 { collapse(pile) }
+            if lost.count == 1, !away.contains(id) { collapse(pile) }
             dormant[id] = pile
         }
         if dormant.count > 64 { dormant.removeAll() }
@@ -207,6 +219,7 @@ final class SnowSimulation {
                 piles[surface.id]?.follow(surface)
             } else {
                 var pile = dormant.removeValue(forKey: surface.id) ?? SnowPile(surface: surface)
+                moveBodies(on: surface.id, by: surface.start.x - pile.surface.start.x)
                 pile.follow(surface)
                 pile.previousSurface = surface
                 piles[surface.id] = pile

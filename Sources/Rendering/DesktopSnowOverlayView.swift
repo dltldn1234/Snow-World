@@ -19,7 +19,7 @@ struct DesktopSnowOverlayView: View {
 
     var body: some View {
         ZStack {
-            if showsEvents { SantaSleighView(isEnabled: settings.santaEventEnabled, isInView: isInView) }
+            if showsEvents { SantaSleighView(isEnabled: settings.santaEventEnabled, isInView: isInView, windows: { simulation.windows }) }
             SnowLayer(
                 simulation: simulation, settings: settings, surfaces: surfaces,
                 rollsSnow: settings.desktopInteractionModeEnabled
