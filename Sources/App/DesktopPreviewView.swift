@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DesktopPreviewView: View {
     @ObservedObject var settings: SnowSettings
-    @State private var startedAt = Date()
+    @ObservedObject var overlayController: DesktopOverlayController
 
     var body: some View {
         GeometryReader { geometry in
@@ -24,11 +24,10 @@ struct DesktopPreviewView: View {
                     endPoint: .bottom
                 )
 
-                if settings.accumulatesSnow {
-                    SnowDriftCanvas(intensity: settings.intensity, startedAt: startedAt)
-                }
-
-                SnowfallCanvas(isActive: settings.isSnowing, intensity: settings.intensity)
+                // With the overlay on, Santa flies across the real desktop instead.
+                SantaSleighView(isEnabled: settings.santaEventEnabled && !settings.desktopOverlayEnabled)
+                CabinSnowView(settings: settings)
+                SnowballPlayground()
 
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -81,8 +80,8 @@ struct DesktopPreviewView: View {
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(.white.opacity(0.72))
-                Text("Snow is settling in.")
-                    .font(.system(size: 20, weight: .medium, design: .serif))
+                Text("눈을 쓸고, 세 눈덩이를 모아 눈사람을 만들어 보세요.")
+                    .font(.system(size: 13, weight: .medium, design: .serif))
                     .foregroundStyle(.white)
             }
 
@@ -98,7 +97,7 @@ struct DesktopPreviewView: View {
                 Image(systemName: "snowflake")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.cyan.opacity(0.9))
-                Text("Snow controls")
+                Text("눈 내리는 겨울")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -117,7 +116,7 @@ struct DesktopPreviewView: View {
 
             VStack(spacing: 8) {
                 HStack {
-                    Text("Snowfall")
+                    Text("눈 내리는 양")
                     Spacer()
                     Text(intensityLabel)
                         .monospacedDigit()
@@ -131,12 +130,64 @@ struct DesktopPreviewView: View {
             }
 
             Toggle(isOn: $settings.accumulatesSnow) {
-                Label("Snow buildup", systemImage: "cloud.snow")
+                Label("눈 쌓이기", systemImage: "cloud.snow")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.88))
             }
             .toggleStyle(.switch)
             .controlSize(.mini)
+
+            Toggle(isOn: $settings.santaEventEnabled) {
+                Label("산타 썰매 이벤트", systemImage: "sparkles")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            Toggle(isOn: $settings.desktopOverlayEnabled) {
+                Label("실제 데스크탑에 표시", systemImage: "macwindow")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            Button {
+                overlayController.applyWinterWallpaper()
+            } label: {
+                Label("4K 배경화면으로 적용", systemImage: "photo.badge.arrow.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.cyan.opacity(0.95))
+
+            if let wallpaperStatus = overlayController.wallpaperStatus {
+                Text(wallpaperStatus)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+
+            if settings.desktopOverlayEnabled {
+                Toggle(isOn: $settings.desktopInteractionModeEnabled) {
+                    Label("마우스로 눈 굴리기", systemImage: "hand.draw")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+
+                Text(overlayController.accessibilityPermissionGranted
+                     ? "화면 표면 \(overlayController.surfaceCount)개 추적 중"
+                     : "Dock과 아이콘을 정확히 인식하려면 접근성 권한이 필요해요")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.68))
+
+                Button("접근성 권한 요청") { overlayController.requestAccessibilityPermission() }
+                    .font(.system(size: 10, weight: .semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.cyan.opacity(0.95))
+            }
         }
         .padding(17)
         .frame(width: 250)
