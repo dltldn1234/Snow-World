@@ -1,166 +1,226 @@
 import AppKit
 import ApplicationServices
-import Combine
-import CoreGraphics
-import Foundation
+import QuartzCore
 
-struct DesktopSurface: Identifiable, Equatable {
-    let id: String
-    let start: CGPoint
-    let end: CGPoint
-    let source: String
-}
-
+/// Finds what snow can land on: window tops, the Dock, desktop icons and the bottom of the screen.
 @MainActor
-final class DesktopSurfaceService: ObservableObject {
-    @Published private(set) var surfaces: [DesktopSurface] = []
-    @Published private(set) var accessibilityPermissionGranted = false
-    @Published private(set) var lastUpdated = Date()
-
-    private var refreshTimer: Timer?
-    private var lastSignature = ""
-    private var lastFinderScan = Date.distantPast
-    private var finderSurfaceCache: [DesktopSurface] = []
-
-    func start(promptForAccessibility: Bool = false) {
-        if promptForAccessibility {
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
-        }
-        refresh()
+final class DesktopSurfaceService {
+    private struct WindowFrame: Equatable {
+        let id: String
+        let pid: pid_t
+        let rect: CGRect
     }
 
-    func stop() {
-        refreshTimer?.invalidate()
-        refreshTimer = nil
+    private(set) var accessibilityPermissionGranted = false
+    var surfaceCount: Int { windows.count + icons.count + (dockFrame == nil ? 0 : 1) }
+
+    /// Front to back, in AppKit screen coordinates.
+    private var windows: [WindowFrame] = []
+    private var dockFrame: CGRect?
+    private var icons: [CGRect] = []
+    private var lastWindowRead: CFTimeInterval = 0
+    private var lastWindowChange: CFTimeInterval = 0
+    private var lastSlowScan: CFTimeInterval = 0
+    private var isScanning = false
+    private let scanQueue = DispatchQueue(label: "SnowWorld.accessibility", qos: .utility)
+
+    func requestAccessibilityPermission() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
     }
 
+    /// Slow-changing state. Window positions are read per frame in `surfaces(on:)`.
     func refresh() {
-        accessibilityPermissionGranted = AXIsProcessTrusted()
-        let screenFrames = NSScreen.screens.map(\.frame)
-        let mainTop = NSScreen.screens.first?.frame.maxY ?? 0
-        let entries = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
-
-        var frames: [(rect: CGRect, owner: String, id: String)] = []
-        for item in entries {
-            let pid = (item[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
-            let layer = (item[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
-            let owner = item[kCGWindowOwnerName as String] as? String ?? "Unknown"
-            // The snow overlay floats above layer 0, so this keeps Snow World's main window but skips the overlay.
-            guard layer == 0 || owner == "Dock" else { continue }
-            guard let bounds = item[kCGWindowBounds as String] as? [String: Any],
-                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
-                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
-                  let width = (bounds["Width"] as? NSNumber)?.doubleValue,
-                  let height = (bounds["Height"] as? NSNumber)?.doubleValue,
-                  width >= 100, height >= 60 else { continue }
-
-            // CGWindow coordinates start at the top of the primary display; AppKit uses bottom-left.
-            let rect = CGRect(x: x, y: mainTop - y - height, width: width, height: height).standardized
-            guard screenFrames.contains(where: { $0.intersects(rect) }) else { continue }
-            // The Dock and some utilities own transparent windows that span a whole display.
-            // Treating them as opaque would hide every window behind them from the snow.
-            guard !screenFrames.contains(where: { rect.insetBy(dx: -1, dy: -1).contains($0) }) else { continue }
-            let windowID = (item[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? "window"
-            frames.append((rect, owner, "\(pid ?? 0)-\(windowID)"))
-        }
-
-        var updated: [DesktopSurface] = []
-        for (index, item) in frames.enumerated() {
-            var visibleSpans: [(CGFloat, CGFloat)] = [(item.rect.minX, item.rect.maxX)]
-            let edgeY = item.rect.maxY
-            for covering in frames.prefix(index).map(\.rect) where covering.minY <= edgeY && covering.maxY >= edgeY - 3 {
-                visibleSpans = visibleSpans.flatMap { subtract(covering.minX...covering.maxX, from: $0) }
-            }
-            for (segmentIndex, span) in visibleSpans.enumerated() where span.1 - span.0 > 18 {
-                let start = CGPoint(x: span.0, y: edgeY)
-                let end = CGPoint(x: span.1, y: edgeY)
-                for screen in NSScreen.screens where screen.frame.intersects(CGRect(x: span.0, y: edgeY - 4, width: span.1 - span.0, height: 8)) {
-                    updated.append(DesktopSurface(id: "\(item.id)-\(segmentIndex)-\(screenID(screen))", start: start, end: end, source: item.owner))
-                }
+        readWindows()
+        let now = CACurrentMediaTime()
+        guard !isScanning, now - lastSlowScan > 2 else { return }
+        lastSlowScan = now
+        let isTrusted = AXIsProcessTrusted()
+        accessibilityPermissionGranted = isTrusted
+        isScanning = true
+        let primaryTop = Self.primaryTop
+        let dockScreen = NSScreen.screens.first { $0.visibleFrame.minY - $0.frame.minY > 20 }
+        let dockArea = dockScreen.map { (screen: $0.frame, height: $0.visibleFrame.minY - $0.frame.minY) }
+        // These calls wait on other processes, so they must not run on the animation thread.
+        scanQueue.async { [weak self] in
+            var dock = isTrusted ? AccessibilityScanner.dockFrame(primaryTop: primaryTop) : nil
+            if dock == nil, let dockArea { dock = Self.estimatedDockFrame(on: dockArea.screen, height: dockArea.height) }
+            let icons = isTrusted ? AccessibilityScanner.desktopIconFrames(primaryTop: primaryTop) : []
+            Task { @MainActor [dock] in
+                guard let self else { return }
+                self.isScanning = false
+                self.dockFrame = dock
+                self.icons = icons
             }
         }
-
-        if accessibilityPermissionGranted {
-            if Date().timeIntervalSince(lastFinderScan) >= 4 {
-                finderSurfaceCache = finderIconSurfaces(mainTop: mainTop, screens: NSScreen.screens)
-                lastFinderScan = Date()
-            }
-        } else {
-            finderSurfaceCache.removeAll()
-        }
-        updated.append(contentsOf: finderSurfaceCache)
-
-        let signature = updated.map { "\($0.id):\(Int($0.start.x)),\(Int($0.start.y)),\(Int($0.end.x))" }.joined(separator: "|")
-        if signature != lastSignature {
-            surfaces = updated
-            lastSignature = signature
-        }
-        lastUpdated = Date()
     }
 
-    func surfaces(on screen: NSScreen) -> [DesktopSurface] {
-        surfaces.filter { screen.frame.intersects(CGRect(x: min($0.start.x, $0.end.x), y: $0.start.y - 12, width: abs($0.end.x - $0.start.x), height: 24)) }
+    /// Whether ordinary app windows fill the display, as in full screen or a full-screen split.
+    func isFilledByFullScreenApp(_ screen: NSScreen) -> Bool {
+        let frame = screen.frame
+        let topInset = max(screen.safeAreaInsets.top, frame.maxY - screen.visibleFrame.maxY)
+        var uncovered = [frame.minX...frame.maxX]
+        for window in windows {
+            guard window.rect.intersects(frame),
+                  window.rect.minY <= frame.minY + 1, window.rect.maxY >= frame.maxY - topInset - 1,
+                  NSRunningApplication(processIdentifier: window.pid)?.activationPolicy == .regular else { continue }
+            uncovered = Self.subtract(window.rect.minX...window.rect.maxX, from: uncovered)
+        }
+        return uncovered.reduce(0) { $0 + $1.upperBound - $1.lowerBound } < frame.width * 0.02
     }
 
-    private func subtract(_ covered: ClosedRange<CGFloat>, from span: (CGFloat, CGFloat)) -> [(CGFloat, CGFloat)] {
-        guard covered.lowerBound < span.1, covered.upperBound > span.0 else { return [span] }
-        var result: [(CGFloat, CGFloat)] = []
-        if covered.lowerBound > span.0 { result.append((span.0, min(covered.lowerBound, span.1))) }
-        if covered.upperBound < span.1 { result.append((max(covered.upperBound, span.0), span.1)) }
+    /// Surfaces in the screen's own coordinates.
+    func surfaces(on screenFrame: CGRect) -> [SnowSurface] {
+        readWindowsIfNeeded()
+        var result: [SnowSurface] = []
+        // Display-sized windows here are transparent helpers, which hide nothing.
+        let solid = windows.filter { window in
+            !NSScreen.screens.contains { window.rect.insetBy(dx: -1, dy: -1).contains($0.frame) }
+        }
+
+        func add(_ id: String, _ kind: SnowSurface.Kind, _ left: CGFloat, _ right: CGFloat, _ y: CGFloat, depth: CGFloat, behind covers: ArraySlice<WindowFrame>) {
+            guard right - left > 12, right > screenFrame.minX, left < screenFrame.maxX,
+                  y >= screenFrame.minY, y < screenFrame.maxY else { return }
+            var visible = [left...right]
+            for cover in covers where cover.rect.minY <= y + 4 && cover.rect.maxY >= y - 1 {
+                visible = Self.subtract(cover.rect.minX...cover.rect.maxX, from: visible)
+            }
+            let origin = screenFrame.origin
+            result.append(SnowSurface(
+                id: id, kind: kind,
+                start: CGPoint(x: left - origin.x, y: y - origin.y),
+                end: CGPoint(x: right - origin.x, y: y - origin.y),
+                visible: visible.map { ($0.lowerBound - origin.x)...($0.upperBound - origin.x) },
+                maxDepth: depth
+            ))
+        }
+
+        for (index, window) in solid.enumerated() {
+            // Inset past the rounded corners, where snow would hang in the air.
+            add(window.id, .window, window.rect.minX + 9, window.rect.maxX - 9, window.rect.maxY, depth: 32, behind: solid.prefix(index))
+        }
+        if let dock = dockFrame, dock.intersects(screenFrame) {
+            add("dock", .dock, dock.minX + 14, dock.maxX - 14, dock.maxY, depth: 28, behind: [])
+        }
+        for icon in icons {
+            add("icon-\(Int(icon.minX))-\(Int(icon.minY))", .icon, icon.minX + 4, icon.maxX - 4, icon.maxY, depth: 12, behind: solid[...])
+        }
+        add("ground", .ground, screenFrame.minX, screenFrame.maxX, screenFrame.minY, depth: 36, behind: solid[...])
         return result
     }
 
-    private func screenID(_ screen: NSScreen) -> String {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "display"
+    // MARK: - Windows
+
+    /// Every frame while something moves or a mouse button is down, otherwise about 15 times a second.
+    private func readWindowsIfNeeded() {
+        let now = CACurrentMediaTime()
+        let isActive = NSEvent.pressedMouseButtons != 0 || now - lastWindowChange < 0.6
+        guard now - lastWindowRead >= (isActive ? 0.004 : 1.0 / 15) else { return }
+        readWindows()
     }
 
-    private func finderIconSurfaces(mainTop: CGFloat, screens: [NSScreen]) -> [DesktopSurface] {
-        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else { return [] }
-        let app = AXUIElementCreateApplication(finder.processIdentifier)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return [] }
-
-        var found: [DesktopSurface] = []
-        var visited = 0
-        func visit(_ element: AXUIElement, depth: Int) {
-            guard depth <= 7, visited < 500 else { return }
-            visited += 1
-            var roleValue: CFTypeRef?
-            _ = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleValue)
-            let role = roleValue as? String ?? ""
-            if role == "AXIcon" || role == "AXCell" {
-                if let rect = accessibilityRect(element) {
-                    let top = CGPoint(x: rect.minX, y: mainTop - rect.minY)
-                    let bottom = CGPoint(x: rect.maxX, y: mainTop - rect.minY)
-                    for screen in screens where screen.frame.contains(top) {
-                        found.append(DesktopSurface(id: "finder-\(found.count)-\(screenID(screen))", start: top, end: bottom, source: "Finder"))
-                    }
-                }
-            }
-            var childrenValue: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue) == .success,
-                  let children = childrenValue as? [AXUIElement] else { return }
-            for child in children { visit(child, depth: depth + 1) }
+    private func readWindows() {
+        let now = CACurrentMediaTime()
+        lastWindowRead = now
+        let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let primaryTop = Self.primaryTop
+        let updated: [WindowFrame] = entries.compactMap { item in
+            // The snow overlay sits above layer 0, so it never counts as a window here.
+            guard (item[kCGWindowLayer as String] as? Int) == 0,
+                  (item[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  let number = item[kCGWindowNumber as String] as? Int,
+                  let pid = item[kCGWindowOwnerPID as String] as? pid_t,
+                  let bounds = item[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds),
+                  rect.width >= 100, rect.height >= 60 else { return nil }
+            return WindowFrame(id: "window-\(number)", pid: pid, rect: Self.flip(rect, primaryTop: primaryTop))
         }
-        for window in windows { visit(window, depth: 0) }
-        return found
+        if updated != windows {
+            windows = updated
+            lastWindowChange = now
+        }
     }
 
-    private func accessibilityRect(_ element: AXUIElement) -> CGRect? {
-        var positionValue: CFTypeRef?
-        var sizeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
-              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
-              let position = positionValue, let size = sizeValue,
+    // MARK: - Dock
+
+    /// Without accessibility access only the Dock's height is known, so its width comes from the number of tiles.
+    private nonisolated static func estimatedDockFrame(on screen: CGRect, height: CGFloat) -> CGRect {
+        let dock = UserDefaults(suiteName: "com.apple.dock")
+        let pinned = dock?.array(forKey: "persistent-apps") as? [[String: Any]] ?? []
+        let pinnedIDs = Set(pinned.compactMap { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String })
+        let running = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.bundleIdentifier != "com.apple.finder" && !pinnedIDs.contains($0.bundleIdentifier ?? "")
+        }
+        let others = dock?.array(forKey: "persistent-others")?.count ?? 0
+        let tiles = CGFloat(pinned.count + others + running.count + 2) // Finder and Trash
+        let width = min(tiles * (height - 14) + 20, screen.width - 16)
+        return CGRect(x: screen.midX - width / 2, y: screen.minY, width: width, height: height - 4)
+    }
+
+    // MARK: - Geometry
+
+    /// Window and accessibility coordinates start at the top of the primary display; AppKit's at its bottom.
+    private static var primaryTop: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+
+    fileprivate nonisolated static func flip(_ rect: CGRect, primaryTop: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: primaryTop - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    private static func subtract(_ covered: ClosedRange<CGFloat>, from spans: [ClosedRange<CGFloat>]) -> [ClosedRange<CGFloat>] {
+        spans.flatMap { span -> [ClosedRange<CGFloat>] in
+            guard covered.lowerBound < span.upperBound, covered.upperBound > span.lowerBound else { return [span] }
+            var rest: [ClosedRange<CGFloat>] = []
+            if covered.lowerBound > span.lowerBound { rest.append(span.lowerBound...covered.lowerBound) }
+            if covered.upperBound < span.upperBound { rest.append(covered.upperBound...span.upperBound) }
+            return rest
+        }
+    }
+}
+
+private enum AccessibilityScanner {
+    static func dockFrame(primaryTop: CGFloat) -> CGRect? {
+        guard let dock = application("com.apple.dock"),
+              let list = children(dock).first(where: { role($0) == kAXListRole }),
+              let rect = frame(list) else { return nil }
+        return DesktopSurfaceService.flip(rect, primaryTop: primaryTop)
+    }
+
+    /// The desktop is a scroll area directly under Finder, separate from its windows.
+    static func desktopIconFrames(primaryTop: CGFloat) -> [CGRect] {
+        guard let finder = application("com.apple.finder") else { return [] }
+        let desktops = children(finder).filter { role($0) == kAXScrollAreaRole }
+        let items = desktops.flatMap(children).flatMap { role($0) == kAXImageRole ? [$0] : children($0) }
+        return items.prefix(150).compactMap { item in
+            guard role(item) == kAXImageRole, let rect = frame(item), rect.width > 20, rect.height > 20 else { return nil }
+            return DesktopSurfaceService.flip(rect, primaryTop: primaryTop)
+        }
+    }
+
+    private static func application(_ bundleID: String) -> AXUIElement? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.5)
+        return element
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    private static func children(_ element: AXUIElement) -> [AXUIElement] {
+        attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+
+    private static func role(_ element: AXUIElement) -> String? { attribute(element, kAXRoleAttribute) as? String }
+
+    private static func frame(_ element: AXUIElement) -> CGRect? {
+        guard let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute),
               CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
-        var point = CGPoint.zero
-        var dimensions = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
-              AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
-              dimensions.width > 12, dimensions.height > 12 else { return nil }
-        return CGRect(origin: point, size: dimensions)
+        var rect = CGRect.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &rect.origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &rect.size) else { return nil }
+        return rect
     }
 }
 

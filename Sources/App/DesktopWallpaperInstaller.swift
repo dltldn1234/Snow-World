@@ -18,7 +18,8 @@ enum DesktopWallpaperInstaller {
             create: true
         ).appendingPathComponent("Snow World", isDirectory: true)
         try FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
-        let wallpaperURL = appSupport.appendingPathComponent("winter-night-4k.jpg")
+        // macOS caches wallpapers by path, so a changed image needs a new name.
+        let wallpaperURL = appSupport.appendingPathComponent("winter-night-4k-v2.jpg")
         try jpeg.write(to: wallpaperURL, options: .atomic)
 
         for screen in NSScreen.screens {

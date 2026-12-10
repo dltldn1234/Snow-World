@@ -1,54 +1,119 @@
 import SwiftUI
 
+/// Santa crosses the sky now and then, and is absent the rest of the time.
 struct SantaSleighView: View {
     let isEnabled: Bool
+    /// Santa waits for the desktop to be in view instead of flying unseen behind a full-screen app.
+    var isInView: () -> Bool = { true }
+    @State private var flight: SantaFlight?
+
+    private static let firstDelay: Double = 8
+    private static let pause: ClosedRange<Double> = 70...130
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isEnabled)) { timeline in
-            GeometryReader { geometry in
-                let cycle = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 42)
-                let active = cycle < 13
-                let progress = min(max(cycle / 13, 0), 1)
-                let x = CGFloat(-0.28 + progress * 1.56) * geometry.size.width
-                let y = geometry.size.height * 0.21 + CGFloat(sin(cycle * 1.4)) * 9
-
-                if active {
-                    SantaSparkleTrail(progress: progress)
-                        .frame(width: 150, height: 34)
-                        .position(x: x - 90, y: y + 10)
-
-                    HStack(spacing: -3) {
-                        Text("🦌")
-                            .font(.system(size: 43))
-                        Text("🛷")
-                            .font(.system(size: 40))
-                        Text("🎅🏻")
-                            .font(.system(size: 35))
-                    }
-                    .shadow(color: .black.opacity(0.24), radius: 8, y: 4)
-                    .position(x: x, y: y)
-                    .accessibilityLabel("산타와 루돌프가 썰매를 타고 지나가고 있어요")
+        GeometryReader { geometry in
+            if let flight {
+                TimelineView(.animation) { timeline in
+                    SantaFlightFrame(flight: flight, time: timeline.date.timeIntervalSince(flight.startedAt), size: geometry.size)
                 }
             }
         }
         .allowsHitTesting(false)
-        .accessibilityHidden(!isEnabled)
+        .accessibilityHidden(true)
+        .task(id: isEnabled) {
+            flight = nil
+            guard isEnabled else { return }
+            var delay = Self.firstDelay
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                guard isInView() else { delay = 5; continue }
+                let next = SantaFlight()
+                flight = next
+                try? await Task.sleep(nanoseconds: UInt64((SantaFlight.duration + SantaFlight.sparkleLife) * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                flight = nil
+                delay = .random(in: Self.pause)
+            }
+        }
     }
 }
 
-private struct SantaSparkleTrail: View {
-    let progress: Double
+private struct SantaFlight {
+    static let duration: Double = 12
+    static let sparkleLife: Double = 2.2
+
+    let startedAt = Date()
+    let goesRight = Bool.random()
+    let altitude = Double.random(in: 0.2...0.3)
+    let climb = Double.random(in: 0.07...0.13)
+
+    /// A shallow arc that starts and ends off screen, in a top-left origin.
+    func position(at time: Double, in size: CGSize) -> CGPoint {
+        let progress = time / Self.duration
+        let across = -0.16 + progress * 1.32
+        let x = (goesRight ? across : 1 - across) * size.width
+        let arc = altitude + climb * (0.5 - sin(progress * .pi)) + 0.006 * sin(time * 2.1)
+        return CGPoint(x: x, y: arc * size.height)
+    }
+
+    /// Nose up while climbing, down while descending.
+    func tilt(at time: Double, in size: CGSize) -> Double {
+        let a = position(at: time - 0.05, in: size), b = position(at: time + 0.05, in: size)
+        return atan2(b.y - a.y, abs(b.x - a.x))
+    }
+}
+
+private struct SantaFlightFrame: View {
+    let flight: SantaFlight
+    let time: Double
+    let size: CGSize
+
+    private static let aspect: CGFloat = 580.0 / 305.0
+    private static let sparkleRate: Double = 46
 
     var body: some View {
-        Canvas { context, size in
-            for index in 0..<16 {
-                let t = Double(index) / 16
-                let x = size.width * CGFloat(t)
-                let y = size.height * CGFloat(0.5 + sin(t * 11 + progress * 8) * 0.22)
-                let radius = CGFloat(1 + (index % 3))
-                let rect = CGRect(x: x, y: y, width: radius * 2, height: radius * 2)
-                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.58 * (1 - t))))
+        let width = min(max(size.width * 0.15, 170), 290)
+        let tilt = flight.tilt(at: time, in: size)
+        ZStack {
+            Canvas { context, _ in drawSparkles(in: &context, sleighWidth: width) }
+            if time <= SantaFlight.duration {
+                Image("SantaSleigh")
+                    .resizable()
+                    .frame(width: width, height: width / Self.aspect)
+                    .rotationEffect(.radians(tilt))
+                    .scaleEffect(x: flight.goesRight ? 1 : -1, y: 1)
+                    .position(flight.position(at: time, in: size))
             }
         }
+    }
+
+    /// Dust shed from the runners: each grain stays where it was dropped, sinks and fades.
+    private func drawSparkles(in context: inout GraphicsContext, sleighWidth: CGFloat) {
+        let first = max(0, Int((time - SantaFlight.sparkleLife) * Self.sparkleRate))
+        let last = Int(min(time, SantaFlight.duration) * Self.sparkleRate)
+        guard first <= last else { return }
+        let heading: CGFloat = flight.goesRight ? 1 : -1
+        for index in first...last {
+            let born = Double(index) / Self.sparkleRate
+            let age = time - born
+            let life = age / SantaFlight.sparkleLife
+            guard life >= 0, life < 1 else { continue }
+            let origin = flight.position(at: born, in: size)
+            let a = noise(index, 1), b = noise(index, 2), c = noise(index, 3)
+            let x = origin.x - heading * sleighWidth * (0.2 + 0.28 * a) + (b - 0.5) * 18 * age
+            let y = origin.y + sleighWidth * (0.2 + 0.05 * (b - 0.5)) + 9 * age * age + (c - 0.5) * 16 * age
+            let radius = (0.7 + 1.7 * c) * (1 - 0.5 * life)
+            let twinkle = 0.65 + 0.35 * sin(time * 11 + Double(index))
+            let color = a > 0.6 ? Color(red: 1, green: 0.88, blue: 0.62) : Color(red: 0.9, green: 0.96, blue: 1)
+            let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+            context.fill(Path(ellipseIn: dot.insetBy(dx: -radius, dy: -radius)), with: .color(color.opacity(0.18 * (1 - life))))
+            context.fill(Path(ellipseIn: dot), with: .color(color.opacity((1 - life) * twinkle)))
+        }
+    }
+
+    private func noise(_ index: Int, _ salt: Int) -> Double {
+        let value = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43758.5453
+        return value - value.rounded(.down)
     }
 }

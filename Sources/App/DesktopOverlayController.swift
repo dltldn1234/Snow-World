@@ -9,18 +9,26 @@ final class DesktopOverlayController: ObservableObject {
     @Published private(set) var wallpaperStatus: String?
 
     private let surfaceService = DesktopSurfaceService()
-    private var panels: [UInt32: NSPanel] = [:]
+    private var panels: [UInt32: (panel: NSPanel, frame: CGRect)] = [:]
+    private var observers: [NSObjectProtocol] = []
     private weak var settings: SnowSettings?
     private var timer: Timer?
-    private var promptedForAccessibility = false
+    private static let promptedKey = "app.promptedForAccessibility"
 
     func start(settings: SnowSettings) {
         self.settings = settings
         refresh()
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        guard observers.isEmpty else { return }
+        // React at once when entering or leaving a full-screen Space.
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        })
     }
 
     func applyWinterWallpaper() {
@@ -33,10 +41,7 @@ final class DesktopOverlayController: ObservableObject {
     }
 
     func requestAccessibilityPermission() {
-        promptedForAccessibility = true
-        surfaceService.start(promptForAccessibility: true)
-        accessibilityPermissionGranted = surfaceService.accessibilityPermissionGranted
-        surfaceCount = surfaceService.surfaces.count
+        surfaceService.requestAccessibilityPermission()
         refresh()
     }
 
@@ -44,61 +49,70 @@ final class DesktopOverlayController: ObservableObject {
         guard let settings else { return }
         guard settings.desktopOverlayEnabled else {
             closePanels()
-            surfaceService.stop()
             return
         }
-
-        if panels.isEmpty {
-            surfaceService.start(promptForAccessibility: !promptedForAccessibility)
-            promptedForAccessibility = true
-        } else {
-            surfaceService.refresh()
+        // Ask once ever; after that it is up to the menu item.
+        if !UserDefaults.standard.bool(forKey: Self.promptedKey) {
+            UserDefaults.standard.set(true, forKey: Self.promptedKey)
+            surfaceService.requestAccessibilityPermission()
         }
-        accessibilityPermissionGranted = surfaceService.accessibilityPermissionGranted
-        surfaceCount = surfaceService.surfaces.count
+        surfaceService.refresh()
+        // Publishing an unchanged value would still redraw every observer.
+        if accessibilityPermissionGranted != surfaceService.accessibilityPermissionGranted {
+            accessibilityPermissionGranted = surfaceService.accessibilityPermissionGranted
+        }
+        if surfaceCount != surfaceService.surfaceCount { surfaceCount = surfaceService.surfaceCount }
         synchronizePanels(settings: settings)
     }
 
     private func synchronizePanels(settings: SnowSettings) {
         let activeIDs = Set(NSScreen.screens.map(desktopScreenID))
         for id in panels.keys.filter({ !activeIDs.contains($0) }) {
-            panels[id]?.close()
-            panels.removeValue(forKey: id)
+            panels.removeValue(forKey: id)?.panel.close()
         }
 
-        for screen in NSScreen.screens {
+        for (index, screen) in NSScreen.screens.enumerated() {
             let id = desktopScreenID(screen)
-            let panel: NSPanel
-            if let existing = panels[id] {
-                panel = existing
-                panel.setFrame(screen.frame, display: false)
-            } else {
-                panel = NSPanel(
-                    contentRect: screen.frame,
-                    styleMask: [.borderless, .nonactivatingPanel],
-                    backing: .buffered,
-                    defer: false
-                )
-                panel.identifier = NSUserInterfaceItemIdentifier("SnowWorldOverlay-\(id)")
-                panel.level = .floating
-                panel.isOpaque = false
-                panel.backgroundColor = .clear
-                panel.hasShadow = false
-                panel.hidesOnDeactivate = false
-                panel.isReleasedWhenClosed = false
-                panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-                panel.ignoresMouseEvents = !settings.desktopInteractionModeEnabled
-                panel.acceptsMouseMovedEvents = true
-                panel.contentView = NSHostingView(rootView: DesktopSnowOverlayView(screen: screen, surfaceService: surfaceService, settings: settings))
-                panels[id] = panel
-                panel.orderFrontRegardless()
+            if let existing = panels[id], existing.frame != screen.frame {
+                existing.panel.close()
+                panels[id] = nil
             }
-            panel.ignoresMouseEvents = !settings.desktopInteractionModeEnabled
+            let panel = panels[id]?.panel ?? makePanel(for: screen, id: id, showsEvents: index == 0, settings: settings)
+
+            // A hidden panel stops its display link, which pauses the snow as well.
+            let shouldShow = !surfaceService.isFilledByFullScreenApp(screen)
+            if shouldShow, !panel.isVisible { panel.orderFrontRegardless() }
+            if !shouldShow, panel.isVisible { panel.orderOut(nil) }
         }
     }
 
+    private func makePanel(for screen: NSScreen, id: UInt32, showsEvents: Bool, settings: SnowSettings) -> NSPanel {
+        let frame = screen.frame
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.identifier = NSUserInterfaceItemIdentifier("SnowWorldOverlay-\(id)")
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        // SnowLayerView lifts this only while the pointer is on snow that can be rolled.
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        let service = surfaceService
+        panel.contentView = NSHostingView(rootView: DesktopSnowOverlayView(
+            screenSize: frame.size, showsEvents: showsEvents, settings: settings,
+            isInView: { [weak panel] in MainActor.assumeIsolated { panel?.occlusionState.contains(.visible) == true } },
+            surfaces: { MainActor.assumeIsolated { service.surfaces(on: frame) } }
+        ))
+        panel.setFrame(frame, display: false)
+        panels[id] = (panel, frame)
+        return panel
+    }
+
     private func closePanels() {
-        for panel in panels.values { panel.close() }
+        for entry in panels.values { entry.panel.close() }
         panels.removeAll()
     }
 }

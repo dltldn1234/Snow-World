@@ -24,6 +24,8 @@
 	<string>public.app-category.entertainment</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Snow World가 창과 데스크탑 아이콘의 위치를 찾아 눈이 쌓일 표면을 표시합니다.</string>
 	<key>NSHighResolutionCapable</key>

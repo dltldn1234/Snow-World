@@ -1,53 +1,73 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 @main
 struct SnowWorldApp: App {
-    @StateObject private var settings = SnowSettings()
-    @StateObject private var overlayController = DesktopOverlayController()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup("Snow World") {
-            DesktopPreviewView(settings: settings, overlayController: overlayController)
+        MenuBarExtra("Snow World", systemImage: "snowflake") {
+            SnowMenu(settings: delegate.settings, overlayController: delegate.overlayController)
+        }
+        .menuBarExtraStyle(.menu)
+
+        Window("Snow World", id: SnowMenu.windowID) {
+            DesktopPreviewView(settings: delegate.settings, overlayController: delegate.overlayController)
                 .frame(minWidth: 900, minHeight: 560)
         }
         .defaultSize(width: 1280, height: 720)
+    }
+}
 
-        MenuBarExtra("Snow World", systemImage: "snowflake") {
-            Button("4K 겨울 배경화면 적용") { overlayController.applyWinterWallpaper() }
-            if let status = overlayController.wallpaperStatus {
-                Text(status).font(.caption2).foregroundStyle(.secondary)
-            }
-            Button("Snow World 창 열기") {
-                NSApp.activate(ignoringOtherApps: true)
-                for window in NSApp.windows where window.canBecomeKey {
-                    window.makeKeyAndOrderFront(nil)
-                }
-            }
+/// Runs the desktop snow from launch, without needing a window.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let settings = SnowSettings()
+    let overlayController = DesktopOverlayController()
 
-            Divider()
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        overlayController.start(settings: settings)
+        LaunchAtLogin.enableOnFirstInstalledLaunch()
+    }
 
-            Toggle("눈 내리기", isOn: $settings.isSnowing)
-            Toggle("바닥에 눈 쌓기", isOn: $settings.accumulatesSnow)
-            Toggle("산타 썰매 이벤트", isOn: $settings.santaEventEnabled)
-            Divider()
-            Toggle("데스크탑 위에 눈 표시", isOn: $settings.desktopOverlayEnabled)
-                .onChange(of: settings.desktopOverlayEnabled) { _ in overlayController.refresh() }
-            Toggle("마우스로 눈 만지기", isOn: $settings.desktopInteractionModeEnabled)
-                .disabled(!settings.desktopOverlayEnabled)
-                .onChange(of: settings.desktopInteractionModeEnabled) { _ in overlayController.refresh() }
-            Button("접근성 권한 요청…") { overlayController.requestAccessibilityPermission() }
-            Text(settings.desktopInteractionModeEnabled ? "조작 모드에서는 다른 앱 클릭이 막혀요." : "기본 모드는 앱 클릭을 통과시켜요.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
 
-            Divider()
+private struct SnowMenu: View {
+    static let windowID = "main"
 
-            Button("Snow World 종료") {
-                NSApp.terminate(nil)
-            }
-            .keyboardShortcut("q")
+    @ObservedObject var settings: SnowSettings
+    @ObservedObject var overlayController: DesktopOverlayController
+    @Environment(\.openWindow) private var openWindow
+    @State private var launchesAtLogin = LaunchAtLogin.isEnabled
+
+    var body: some View {
+        Toggle("눈 내리기", isOn: $settings.isSnowing)
+        Toggle("눈 쌓기", isOn: $settings.accumulatesSnow)
+        Toggle("마우스로 눈 굴리기", isOn: $settings.desktopInteractionModeEnabled)
+        Toggle("산타 썰매 이벤트", isOn: $settings.santaEventEnabled)
+        Toggle("데스크탑 위에 눈 표시", isOn: $settings.desktopOverlayEnabled)
+
+        Divider()
+
+        Button("4K 겨울 배경화면 적용") { overlayController.applyWinterWallpaper() }
+        if let status = overlayController.wallpaperStatus { Text(status) }
+        if !overlayController.accessibilityPermissionGranted {
+            Button("Dock과 아이콘을 정확히 인식하도록 권한 허용…") { overlayController.requestAccessibilityPermission() }
         }
-        .menuBarExtraStyle(.menu)
+        Button("Snow World 창 열기") {
+            openWindow(id: Self.windowID)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+
+        Divider()
+
+        Toggle("로그인 시 자동 실행", isOn: Binding(
+            get: { launchesAtLogin },
+            set: { LaunchAtLogin.set($0); launchesAtLogin = LaunchAtLogin.isEnabled }
+        ))
+        .onAppear { launchesAtLogin = LaunchAtLogin.isEnabled }
+        Button("Snow World 종료") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
     }
 }

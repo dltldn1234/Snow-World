@@ -24,10 +24,10 @@ struct DesktopPreviewView: View {
                     endPoint: .bottom
                 )
 
-                SnowSurfaceCanvas(isEnabled: settings.accumulatesSnow, intensity: settings.intensity)
+                // With the overlay on, Santa flies across the real desktop instead.
+                SantaSleighView(isEnabled: settings.santaEventEnabled && !settings.desktopOverlayEnabled)
+                CabinSnowView(settings: settings)
                 SnowballPlayground()
-                SantaSleighView(isEnabled: settings.santaEventEnabled)
-                SnowfallCanvas(isActive: settings.isSnowing, intensity: settings.intensity)
 
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -41,9 +41,6 @@ struct DesktopPreviewView: View {
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
-        .onAppear { overlayController.start(settings: settings) }
-        .onChange(of: settings.desktopOverlayEnabled) { _ in overlayController.refresh() }
-        .onChange(of: settings.desktopInteractionModeEnabled) { _ in overlayController.refresh() }
     }
 
     private var header: some View {
@@ -173,7 +170,7 @@ struct DesktopPreviewView: View {
 
             if settings.desktopOverlayEnabled {
                 Toggle(isOn: $settings.desktopInteractionModeEnabled) {
-                    Label("마우스로 눈 만지기", systemImage: "hand.draw")
+                    Label("마우스로 눈 굴리기", systemImage: "hand.draw")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.88))
                 }
@@ -182,7 +179,7 @@ struct DesktopPreviewView: View {
 
                 Text(overlayController.accessibilityPermissionGranted
                      ? "화면 표면 \(overlayController.surfaceCount)개 추적 중"
-                     : "창/폴더 인식을 위해 접근성 권한이 필요해요")
+                     : "Dock과 아이콘을 정확히 인식하려면 접근성 권한이 필요해요")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.white.opacity(0.68))
 
