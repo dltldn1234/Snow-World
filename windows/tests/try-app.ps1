@@ -43,6 +43,12 @@ function Click($x, $y) {
     Start-Sleep -Milliseconds 80
     [Desk]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
+function Press($window, $id) {
+    $sides = New-Object int[] 4
+    if (-not [Desk]::GetWindowRect([Desk]::GetDlgItem($window, $id), $sides)) { throw "There is no control $id." }
+    Click ([int](($sides[0] + $sides[2]) / 2)) ([int](($sides[1] + $sides[3]) / 2))
+    Start-Sleep 2
+}
 
 # A character, as if the user had added one.
 $folder = Join-Path $env:APPDATA 'Snow World\Characters'
@@ -78,6 +84,27 @@ Click 100 ([int]($screen.Height / 2 - 95 + 78))
 Start-Sleep 2; Save-Picture '4-characters'
 $characters = [Desk]::FindWindow('SnowWorldCharacters', [NullString]::Value)
 if ($characters -eq [IntPtr]::Zero) { throw 'The panel did not open the characters window.' }
+
+# A photo with scenery behind the subject, chosen in the file dialog.
+$photo = New-Object System.Drawing.Bitmap 480, 400
+$graphics = [System.Drawing.Graphics]::FromImage($photo)
+$area = New-Object System.Drawing.Rectangle 0, 0, 480, 400
+$graphics.FillRectangle((New-Object System.Drawing.Drawing2D.LinearGradientBrush $area, 'SkyBlue', 'DarkGreen', 70), $area)
+$graphics.DrawImage($face, 150, 80, 200, 250)
+# Not in the temporary folder: a ~ in the path would be typed as Return.
+$file = Join-Path $env:PUBLIC 'photo.png'
+$photo.Save($file)
+Press $characters 15
+[System.Windows.Forms.SendKeys]::SendWait("$file{ENTER}")
+$list = Join-Path $folder 'characters.json'
+foreach ($try in 1..40) { if ((Get-Content -Raw $list | ConvertFrom-Json).Count -eq 2) { break }; Start-Sleep -Milliseconds 500 }
+Start-Sleep 1; Save-Picture '4b-photo'
+$added = (Get-Content -Raw $list | ConvertFrom-Json)[1].id
+if (-not $added) { throw 'The photo was not added.' }
+$cutout = [System.Drawing.Image]::FromFile((Join-Path $folder "$added.png"))
+Write-Host "Cutout: $($cutout.Width) x $($cutout.Height)"
+if ($cutout.Width -gt 220 -or $cutout.GetPixel(1, 1).A -ne 0) { throw 'The scenery was not removed.' }
+$cutout.Dispose()
 [Desk]::PostMessage($characters, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 
 # Starting it again opens the settings of the one that runs.
@@ -89,12 +116,6 @@ if ($settings -eq [IntPtr]::Zero) { throw 'The settings window did not open.' }
 
 # The winter wallpaper and back, pressing the buttons twice as an impatient user would.
 function Get-Wallpaper { (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper }
-function Press($window, $id) {
-    $sides = New-Object int[] 4
-    if (-not [Desk]::GetWindowRect([Desk]::GetDlgItem($window, $id), $sides)) { throw "There is no control $id." }
-    Click ([int](($sides[0] + $sides[2]) / 2)) ([int](($sides[1] + $sides[3]) / 2))
-    Start-Sleep 2
-}
 $before = Get-Wallpaper
 $wallpapers = Join-Path $env:APPDATA 'Snow World\wallpaper.json'
 Press $settings 12; Press $settings 12; Save-Picture '5b-winter'

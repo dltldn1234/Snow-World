@@ -18,8 +18,9 @@ pub fn load(path: &Path) -> Option<RgbaImage> {
 
 pub fn cutout(mut picture: RgbaImage) -> Option<RgbaImage> {
     let clear = picture.pixels().filter(|p| p[3] < 128).count();
-    if clear * 100 <= picture.pixels().len() {
-        remove_plain_background(&mut picture);
+    if clear * 100 <= picture.pixels().len() && !remove_plain_background(&mut picture) {
+        // Without a recognizable subject the picture stays as it is.
+        crate::subject::lift(&mut picture);
     }
     trimmed(&picture)
 }
