@@ -14,6 +14,7 @@ public static class Desk {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, int[] sides);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
@@ -122,11 +123,12 @@ if ((Get-Wallpaper) -notlike '*winter-night.jpg') { throw 'The winter wallpaper 
 Press $settings 13; Save-Picture '5c-restored'
 if ((Get-Wallpaper) -ne $before) { throw "The old wallpaper did not come back: '$(Get-Wallpaper)'" }
 # With only the copy of Windows itself to go back to, which the winter picture has replaced by then.
-Press $settings 12
+Press $settings 12; Save-Picture '5d-again'
+if (-not [Desk]::IsWindowEnabled([Desk]::GetDlgItem($settings, 13))) { throw 'There is no way back after one click.' }
 $saved = Get-Content -Raw -Encoding UTF8 $wallpapers | ConvertFrom-Json
 $saved.screens[0].picture = Join-Path $env:APPDATA 'Microsoft\Windows\Themes\TranscodedWallpaper'
 [IO.File]::WriteAllText($wallpapers, ($saved | ConvertTo-Json -Depth 5))
-Press $settings 13
+Press $settings 13; Save-Picture '5e-restored'
 if ((Get-Wallpaper) -notlike '*previous-wallpaper-0.jpg') { throw "Went back to '$(Get-Wallpaper)'" }
 Write-Host 'Wallpaper: came back both ways'
 [Desk]::PostMessage($settings, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
