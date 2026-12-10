@@ -71,9 +71,10 @@ final class DesktopSurfaceService {
     }
 
     /// Whether the desktop can be seen, checked every frame so that snow returns together with it.
-    func isDesktopInView(on screenFrame: CGRect) -> Bool {
+    func isDesktopInView(on screenFrame: CGRect, overlay: Int) -> Bool {
         readWindowsIfNeeded()
-        guard let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) else { return false }
+        // The overlay does not join full-screen Spaces, so it leaves the list there, however the app splits up its windows.
+        guard ownWindows[overlay] != nil, let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) else { return false }
         return !isFilledByFullScreenApp(screen)
     }
 
