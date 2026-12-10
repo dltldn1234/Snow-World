@@ -153,11 +153,12 @@ pub fn restore() -> Result<(), Box<dyn Error>> {
             let Some(screen) = known.or_else(|| previous.screens.iter().find(|s| !s.picture.is_empty())) else { continue };
             changes.push((id, screen.file().ok_or("the old picture is gone")?));
         }
+        if changes.is_empty() {
+            return Err("the winter night is not on any display".into());
+        }
         // One picture for all is also what new displays will get.
         if changes.len() == shown.len() && changes.iter().all(|(_, file)| *file == changes[0].1) {
-            if let Some((_, file)) = changes.first() {
-                desktop.SetWallpaper(PCWSTR::null(), &HSTRING::from(file.as_path()))?;
-            }
+            desktop.SetWallpaper(PCWSTR::null(), &HSTRING::from(changes[0].1.as_path()))?;
             return Ok(());
         }
         for (id, file) in changes {

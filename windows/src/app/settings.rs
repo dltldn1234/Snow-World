@@ -124,7 +124,8 @@ fn change_wallpaper(window: HWND, id: u16) {
         super::log(&format!("wallpaper not changed: {error}"));
     }
     form::set_text(window, NOTE, if result.is_ok() { done } else { "배경화면을 바꾸지 못했어요." });
-    form::set_enabled(window, RESTORE, wallpaper::can_restore());
+    // Windows may go on naming the old picture for a moment, so asking it right after a change is no use.
+    form::set_enabled(window, RESTORE, if result.is_ok() { id == WINTER } else { wallpaper::can_restore() });
 }
 
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
