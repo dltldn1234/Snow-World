@@ -27,6 +27,9 @@ final class SnowLayerView: NSView {
     private var ballLayers: [Int: BallLayer] = [:]
     private var slabLayers: [Int: (clip: ClippedLayer, piece: PileLayer)] = [:]
     private var snowmanLayers: [Int: SnowmanLayer] = [:]
+    private var characterLayers: [Int: CharacterLayer] = [:]
+    /// The picture of a character, and whether it faces left.
+    var characterImage: (String) -> (image: CGImage, isFlipped: Bool)? = { _ in nil }
     private let bubbleContainer = CALayer()
     private var flakeLayers: [CALayer] = []
     private var pileLayers: [String: PileLayer] = [:]
@@ -201,11 +204,19 @@ final class SnowLayerView: NSView {
             layer.removeFromSuperlayers()
             snowmanLayers[id] = nil
         }
+        for (id, layer) in characterLayers where !ids.contains(id) {
+            layer.removeFromSuperlayers()
+            characterLayers[id] = nil
+        }
         for snowman in simulation.snowmen {
+            if let character = snowman.character {
+                renderCharacter(snowman, character)
+                continue
+            }
             let layer = snowmanLayers[snowman.id] ?? {
                 let new = SnowmanLayer(id: snowman.id, scale: window?.backingScaleFactor ?? 2)
                 pileContainer.addSublayer(new.clip.layer)
-                bubbleContainer.addSublayer(new.bubble)
+                bubbleContainer.addSublayer(new.bubble.layer)
                 snowmanLayers[snowman.id] = new
                 return new
             }()
@@ -215,6 +226,23 @@ final class SnowLayerView: NSView {
                 behind: isHeld ? [] : simulation.cover(for: snowman.support), windows: simulation.windows, in: bounds.size
             )
         }
+    }
+
+    private func renderCharacter(_ snowman: Snowman, _ character: SnowCharacter) {
+        let layer = characterLayers[snowman.id] ?? {
+            let new = CharacterLayer(scale: window?.backingScaleFactor ?? 2)
+            pileContainer.addSublayer(new.clip.layer)
+            bubbleContainer.addSublayer(new.bubble.layer)
+            characterLayers[snowman.id] = new
+            return new
+        }()
+        let isHeld = snowman.id == simulation.heldSnowman
+        let look = characterImage(character.id)
+        layer.update(
+            snowman, image: look?.image, isFlipped: look?.isFlipped ?? false,
+            isAway: !isHeld && snowman.support.map(simulation.away.contains) == true,
+            behind: isHeld ? [] : simulation.cover(for: snowman.support), windows: simulation.windows, in: bounds.size
+        )
     }
 
     private func makeBallLayer(_ id: Int) -> BallLayer {
@@ -406,6 +434,8 @@ struct SnowLayer: NSViewRepresentable {
     /// Replaces the window's own visibility, which the system reports late when switching Spaces.
     var isInView: (() -> Bool)?
     var rollsSnow = false
+    var characters: [SnowCharacter] = []
+    var characterImage: (String) -> (image: CGImage, isFlipped: Bool)? = { _ in nil }
 
     func makeNSView(context: Context) -> SnowLayerView { SnowLayerView(simulation: simulation) }
 
@@ -413,6 +443,8 @@ struct SnowLayer: NSViewRepresentable {
         view.surfaces = surfaces
         view.isInView = isInView
         view.rollsSnow = rollsSnow
+        view.characterImage = characterImage
+        simulation.characters = characters
         simulation.isSnowing = settings.isSnowing
         simulation.intensity = CGFloat(settings.intensity)
         if simulation.accumulates != settings.accumulatesSnow { simulation.accumulates = settings.accumulatesSnow }

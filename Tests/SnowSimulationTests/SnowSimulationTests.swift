@@ -477,4 +477,78 @@ final class SnowSimulationTests: XCTestCase {
         }
         XCTAssertTrue(simulation.slabs.isEmpty)
     }
+
+    private func walker(on surfaces: [SnowSurface], seconds: Double = 4) throws -> SnowSimulation {
+        let simulation = simulationWithBalls([])
+        simulation.characters = [SnowCharacter(id: "friend", size: CGSize(width: 60, height: 80))]
+        run(simulation, seconds: seconds, surfaces: surfaces)
+        XCTAssertNotNil(try XCTUnwrap(simulation.snowmen.first).support)
+        return simulation
+    }
+
+    func testCharacterFallsFromTheSkyWithoutBreakingAndWalks() throws {
+        let simulation = try walker(on: dockAndGround)
+        var places: [CGFloat] = []
+        for _ in 0..<(60 * 60) {
+            simulation.step(1.0 / 60, surfaces: dockAndGround)
+            let friend = try XCTUnwrap(simulation.snowmen.first)
+            XCTAssertEqual(friend.support, "dock")
+            places.append(friend.position.x)
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(places.max()) - places.min()!, 60)
+        for (a, b) in zip(places, places.dropFirst()) { XCTAssertLessThan(abs(a - b), 1.5) }
+    }
+
+    func testCharacterTurnsBackBeforeAWindowInFront() throws {
+        let simulation = try walker(on: dockAndGround)
+        var surfaces = dockAndGround
+        let x = try XCTUnwrap(simulation.snowmen.first).position.x
+        let free = max(x - 80, 50)...min(x + 80, 750)
+        surfaces[0].visible = [free]
+        for _ in 0..<(60 * 60) {
+            simulation.step(1.0 / 60, surfaces: surfaces)
+            XCTAssertTrue(free.contains(try XCTUnwrap(simulation.snowmen.first).position.x))
+        }
+    }
+
+    func testCharacterComesBackWhenItsWindowClosesOrLeaves() throws {
+        let simulation = try walker(on: dockAndGround)
+        run(simulation, seconds: 0.1, surfaces: [surface(y: 300)] + dockAndGround)
+        simulation.snowmen[0].support = "window"
+        simulation.snowmen[0].position = CGPoint(x: 400, y: 300)
+        var away = surface(y: 300)
+        away.isAway = true
+        run(simulation, seconds: 5, surfaces: [away] + dockAndGround)
+        XCTAssertEqual(simulation.snowmen.first?.support, "dock")
+        simulation.characters = []
+        run(simulation, seconds: 0.1, surfaces: dockAndGround)
+        XCTAssertTrue(simulation.snowmen.isEmpty)
+    }
+
+    /// A white face with a black outline on a white page, off center.
+    private func drawing(background: CGColor?) throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 200, height: 160, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        if let background { context.setFillColor(background); context.fill(CGRect(x: 0, y: 0, width: 200, height: 160)) }
+        let face = CGRect(x: 60, y: 40, width: 100, height: 80)
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fillEllipse(in: face)
+        context.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        context.setLineWidth(5)
+        context.strokeEllipse(in: face)
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    func testBackgroundIsRemovedButTheSameColorInsideStays() throws {
+        for background in [CGColor(red: 1, green: 1, blue: 1, alpha: 1), CGColor(red: 0.6, green: 0.8, blue: 0.9, alpha: 1), nil] {
+            let cutout = try XCTUnwrap(CharacterImage.cutout(from: drawing(background: background)))
+            XCTAssertEqual(Double(cutout.width), 105, accuracy: 3)
+            XCTAssertEqual(Double(cutout.height), 85, accuracy: 3)
+            let pixels = try XCTUnwrap(CharacterImage.Pixels(cutout))
+            XCTAssertEqual(pixels.alpha(0, 0), 0)
+            XCTAssertEqual(pixels.alpha(cutout.width / 2, cutout.height / 2), 255)
+        }
+    }
 }

@@ -11,6 +11,7 @@ struct SnowmanChat {
     private var newcomer: Int?
     private var unusedDialogues: [[String]] = []
     private var unusedThoughts: [String] = []
+    private var unusedCharacterDialogues: [[String]] = []
 
     mutating func update(_ dt: CGFloat, snowmen: inout [Snowman], busy: Set<Int>, random: inout SeededGenerator) {
         for index in snowmen.indices {
@@ -56,9 +57,16 @@ struct SnowmanChat {
             if unusedThoughts.isEmpty { unusedThoughts = Self.thoughts.shuffled(using: &random) }
             if let index = snowmen.firstIndex(where: { $0.id == first }) {
                 snowmen[index].facing = 0
-                snowmen[index].say(unusedThoughts.removeLast())
+                let isCharacter = snowmen[index].character != nil
+                snowmen[index].say(isCharacter ? Self.characterThoughts.randomElement(using: &random) ?? "" : unusedThoughts.removeLast())
             }
             wait = .random(in: 8...16, using: &random)
+            return
+        }
+        // Most snowman talk is about being made of snow.
+        if snowmen.contains(where: { ($0.id == first || $0.id == second) && $0.character != nil }) {
+            if unusedCharacterDialogues.isEmpty { unusedCharacterDialogues = Self.characterDialogues.shuffled(using: &random) }
+            start(unusedCharacterDialogues.removeLast(), between: [first, second], &snowmen, random: &random)
             return
         }
         if unusedDialogues.isEmpty { unusedDialogues = Self.dialogues.shuffled(using: &random) }
@@ -95,6 +103,33 @@ struct SnowmanChat {
     static let lifted = ["어어~ 어디 가! 😳", "우와아 난다! 🪽", "살살 들어 줘~ 🥺", "높은 데는 무서워ㅠㅠ 😱", "비행기 태워 주는 거야? ✈️", "꺄~ 간지러워 ㅋㅋㅋ"]
     static let landed = ["휴~ 착륙 성공! 😮‍💨", "여기 전망 좋은데? 🤩", "엉덩이 쿵! 🍑", "한 번 더! 한 번 더! 🙌", "새집이다~! 🏠"]
     static let tossed = ["으아아 떨어진다! 😱", "흔들지 마아아~ 😵‍💫", "안 돼애애~! 🙀", "지진이야?! 🫨"]
+
+    static let arrivals = ["나 왔어~! 👋", "슈우웅~ 간다! 🪂", "비켜 비켜~! 😆", "눈이다아아! ❄️", "받아 줘어~! 🙌"]
+
+    /// Fit for anyone, snowman or not.
+    static let characterDialogues: [[String]] = [
+        ["눈 밟는 소리 좋다! 뽀드득~ 👣", "나도 밟아 볼래! 뽀드득!", "우리 지금 연주하는 거야? 🎶"],
+        ["손 시려~ 🥶", "호~ 불어 줄게! 💨", "따뜻해졌어! 고마워 🥹"],
+        ["배고프다~ 🤤", "붕어빵 먹을래? 🐟", "머리부터! 아니 꼬리부터! 😆"],
+        ["산책 같이 할래? 🚶", "좋아! 어디까지 갈까?", "저~기 끝까지! 🏁"],
+        ["눈 위에 그림 그렸어! 🎨", "우와 뭐야? 감자? 🥔", "너 그린 건데... 🥲", "아 완전 똑같다!! 😅"],
+        ["오늘 기분 어때? 😊", "최고! 너 만나서! 💖", "꺄~ 심쿵 🫶"],
+        ["핫초코 마시고 싶다~ ☕️", "마시멜로 동동 띄워서? 🤩", "세 개! 아니 다섯 개! 🙌"],
+        ["여기 주인은 일만 하나 봐 💻", "쉬라고 말해 줄까?", "저기요! 물 한 잔 하고 해요~ 💧"],
+        ["아까 하늘에서 떨어졌어 😵‍💫", "안 아파? 🥺", "눈이 폭신해서 괜찮아! ☁️"],
+        ["저 화살표가 나 들어 올렸어! 🖱️", "재밌었겠다! 나도! 🙋", "줄 서세요~ ㅋㅋㅋ"],
+        ["가위바위보 하자! ✊", "가위바위~ 보! 🖐️", "이겼다! 아니 졌다? 🤔"],
+        ["별 진짜 예쁘다 ⭐️", "그거 눈송이야 ㅋㅋ ❄️", "더 예쁘네! 🤩"],
+        ["나 잡아 봐라~! 🏃", "거기 서~! 💨", "헉헉... 휴전! 🏳️"],
+        ["너랑 있으면 안 추워 💙", "나도! 신기하다~ ☺️", "우리 난로인가 봐! 🔥"],
+        ["산타 봤어?! 🎅", "방금 슝~ 지나갔어! 🛷", "나도 태워 줘어~! 🙋"],
+        ["폴더가 왜 이렇게 많아? 📁", "쉿! 정리 안 한 거야 🤫", "다 들리겠다 ㅋㅋㅋ"],
+    ]
+
+    static let characterThoughts = [
+        "뽀드득뽀드득~ 👣", "산책 좋아! 🎶", "어디로 가 볼까? 🧭", "눈사람 만들어 줘! ⛄️", "코가 시려~ 🥶", "오늘 저녁 뭐 먹지? 🍜",
+        "룰루랄라~ 🎵", "잠깐 쉬었다 가자~ 😌", "주인 파이팅! 📣", "우와 눈이다! ❄️", "심심해애~ 🫠", "멍~ 😶",
+    ]
 
     static let greetings: [[String]] = [
         ["앗, 새 친구다! 안녕! 👋", "안녕! 나랑 놀아 줄 거야? 🥹", "당연하지! 오늘부터 친구야 💙"],

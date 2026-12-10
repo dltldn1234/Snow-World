@@ -6,12 +6,14 @@ struct DesktopSnowOverlayView: View {
     let isInView: () -> Bool
     let surfaces: () -> [SnowSurface]
     @ObservedObject var settings: SnowSettings
+    @ObservedObject var characters: CharacterStore
     @State private var simulation: SnowSimulation
 
-    init(screenSize: CGSize, showsEvents: Bool, settings: SnowSettings, isInView: @escaping () -> Bool, surfaces: @escaping () -> [SnowSurface]) {
+    init(screenSize: CGSize, showsEvents: Bool, settings: SnowSettings, characters: CharacterStore, isInView: @escaping () -> Bool, surfaces: @escaping () -> [SnowSurface]) {
         self.screenSize = screenSize
         self.showsEvents = showsEvents
         self.settings = settings
+        self.characters = characters
         self.isInView = isInView
         self.surfaces = surfaces
         _simulation = State(initialValue: SnowSimulation(size: screenSize))
@@ -22,7 +24,12 @@ struct DesktopSnowOverlayView: View {
             if showsEvents { SantaSleighView(isEnabled: settings.santaEventEnabled, isInView: isInView, windows: { simulation.windows }) }
             SnowLayer(
                 simulation: simulation, settings: settings, surfaces: surfaces,
-                isInView: isInView, rollsSnow: settings.desktopInteractionModeEnabled
+                isInView: isInView, rollsSnow: settings.desktopInteractionModeEnabled,
+                characters: showsEvents ? characters.visible : [],
+                characterImage: { [characters] id in
+                    guard let image = characters.images[id] else { return nil }
+                    return (image, characters.characters.first { $0.id == id }?.isFlipped ?? false)
+                }
             )
         }
         .frame(width: screenSize.width, height: screenSize.height)

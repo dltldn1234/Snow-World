@@ -126,6 +126,7 @@ extension SnowSimulation {
         updateBalls(dt)
         separateBalls()
         bringStacksToLife()
+        updateCharacters(dt)
         updateSnowmen(dt)
         // Only those in plain sight and standing still chat, so nobody seems to talk to thin air.
         let busy = snowmen.filter { $0.id == heldSnowman || $0.support == nil || isHidden($0.support, at: CGPoint(x: $0.position.x, y: $0.position.y + $0.height * 0.85)) }
@@ -364,7 +365,8 @@ extension SnowSimulation {
                   let support = bottom.support, let pile = piles[support] else { continue }
             let parts = [top.id, middle.id, bottom.id]
             balls.removeAll { parts.contains($0.id) }
-            if snowmen.count >= Self.maxSnowmen { snowmen.removeFirst() }
+            if snowmen.filter({ $0.character == nil }).count >= Self.maxSnowmen,
+               let oldest = snowmen.firstIndex(where: { $0.character == nil }) { snowmen.remove(at: oldest) }
             nextBodyID += 1
             let radius = min(max(max(bottom.radius, middle.radius, top.radius), 18), 34)
             var snowman = Snowman(
@@ -400,11 +402,12 @@ extension SnowSimulation {
             } else if let id = snowman.support, let pile = piles[id],
                       snowman.position.x >= pile.surface.start.x - 1, snowman.position.x <= pile.surface.end.x + 1 {
                 snowman.position.x += drift(of: pile)
+                walk(&snowman, on: pile.surface, dt: dt)
                 snowman.position.y = floor(of: pile, at: snowman.position.x)
                 snowman.velocity = .zero
             } else {
                 snowman.support = nil
-                snowman.velocity.dy = max(snowman.velocity.dy - Self.ballGravity * dt, -2400)
+                snowman.velocity.dy = max(snowman.velocity.dy - Self.ballGravity * dt, snowman.character == nil ? -2400 : -1000)
                 snowman.position.x += snowman.velocity.dx * dt
                 snowman.position.y += snowman.velocity.dy * dt
                 if let id = support(atX: snowman.position.x, bottom: snowman.position.y, previousBottom: before.y, passing: Set([snowman.passing].compactMap { $0 })), snowman.velocity.dy <= 0 {
@@ -413,6 +416,7 @@ extension SnowSimulation {
                     snowman.passing = nil
                     snowman.velocity = .zero
                     if impact > 150 { snowman.say(pick(SnowmanChat.landed)) }
+                    if snowman.character != nil, impact > 400 { plop(&snowman, on: id) }
                 }
             }
             let limit = snowman.radius
@@ -422,7 +426,7 @@ extension SnowSimulation {
                 snowman.velocity.dx *= -0.3
             }
             snowmen[index] = snowman
-            if impact > Self.breakingSpeed {
+            if impact > Self.breakingSpeed, snowman.character == nil {
                 broken.insert(snowman.id)
                 for (height, scale) in [(1.0, 1.0), (2.46, 0.74), (3.56, 0.54)] as [(CGFloat, CGFloat)] {
                     let center = CGPoint(x: snowman.position.x, y: snowman.position.y + snowman.radius * height)
@@ -432,6 +436,18 @@ extension SnowSimulation {
         }
         if let held = heldSnowman, broken.contains(held) { heldSnowman = nil }
         snowmen.removeAll { broken.contains($0.id) || $0.position.y < -400 }
+    }
+
+    /// A character lands on its bottom and snow puffs up around it.
+    private func plop(_ snowman: inout Snowman, on id: String) {
+        snowman.stun = Snowman.stunDuration
+        for _ in 0..<14 {
+            let side: CGFloat = value(0, 1) < 0.5 ? -1 : 1
+            dropClump(
+                at: CGPoint(x: snowman.position.x + side * snowman.radius * value(0.3, 1), y: snowman.position.y + 8),
+                velocity: CGVector(dx: side * value(40, 190), dy: value(90, 260)), radius: value(1.5, 3.4), origin: nil
+            )
+        }
     }
 
     /// Lets whatever stands on a surface fall past it.
@@ -463,5 +479,5 @@ extension SnowSimulation {
         }
     }
 
-    private func pick(_ lines: [String]) -> String { lines.randomElement(using: &random) ?? "" }
+    func pick(_ lines: [String]) -> String { lines.randomElement(using: &random) ?? "" }
 }
