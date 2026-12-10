@@ -22,7 +22,7 @@ struct DesktopSnowOverlayView: View {
             if showsEvents { SantaSleighView(isEnabled: settings.santaEventEnabled, isInView: isInView, windows: { simulation.windows }) }
             SnowLayer(
                 simulation: simulation, settings: settings, surfaces: surfaces,
-                rollsSnow: settings.desktopInteractionModeEnabled
+                isInView: isInView, rollsSnow: settings.desktopInteractionModeEnabled
             )
         }
         .frame(width: screenSize.width, height: screenSize.height)

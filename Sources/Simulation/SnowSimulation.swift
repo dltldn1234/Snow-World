@@ -124,6 +124,8 @@ final class SnowSimulation {
     private(set) var particles: [SnowParticle] = []
     var piles: [String: SnowPile] = [:]
     var pointer: SnowPointer?
+    /// Windows are only shaken by hand. Switching Spaces moves them just as fast.
+    var isMouseDown = false
 
     // Used by the snowball extension.
     var balls: [Snowball] = []
@@ -279,6 +281,11 @@ final class SnowSimulation {
 
     /// Snow keeps moving when the window under it reverses, so each hard swing throws some off.
     private func shake(_ pile: inout SnowPile, id: String, dt: CGFloat) -> Bool {
+        guard isMouseDown else {
+            pile.velocity = .zero
+            pile.lastSwing = nil
+            return false
+        }
         guard pile.surface.kind == .window, abs(pile.surface.width - pile.previousSurface.width) < 0.5 else {
             pile.velocity = .zero
             return false

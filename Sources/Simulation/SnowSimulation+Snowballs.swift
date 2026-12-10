@@ -156,7 +156,9 @@ extension SnowSimulation {
                 impact = fall(&ball, dt: dt)
             }
 
-            if ball.position.x < ball.radius || ball.position.x > size.width - ball.radius {
+            // A window may carry its balls off the screen; only those moving by themselves meet the wall.
+            let isCarried = ball.id != heldBall && ball.velocity.dx == 0 && base(of: ball) != nil
+            if !isCarried, ball.position.x < ball.radius || ball.position.x > size.width - ball.radius {
                 impact = max(impact, abs(ball.velocity.dx))
                 ball.position.x = min(max(ball.position.x, ball.radius), max(ball.radius, size.width - ball.radius))
                 ball.velocity.dx *= -0.35
@@ -412,7 +414,7 @@ extension SnowSimulation {
                 }
             }
             let limit = snowman.radius
-            if snowman.position.x < limit || snowman.position.x > size.width - limit {
+            if snowman.support == nil, snowman.position.x < limit || snowman.position.x > size.width - limit {
                 impact = max(impact, abs(snowman.velocity.dx))
                 snowman.position.x = min(max(snowman.position.x, limit), max(limit, size.width - limit))
                 snowman.velocity.dx *= -0.3
