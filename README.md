@@ -83,7 +83,7 @@ cargo run --release
 | 산타와 선물 | ✅ | ✅ |
 | 내 캐릭터, 사이드 패널 | ✅ | ✅ |
 | 캐릭터의 단색 배경 지우기 | ✅ | ✅ |
-| 사진에서 인물이나 사물만 오려내기 | ✅ (macOS 14 이상) | ❌ |
+| 사진에서 인물이나 사물만 오려내기 | ✅ (macOS 14 이상) | ✅ |
 | 바탕화면 위젯에 눈 쌓기 | ✅ | ❌ |
 | 겨울 배경화면 | ✅ | ✅ |
 | 미리보기 창 | ✅ | ❌ |
@@ -111,6 +111,8 @@ windows/            Windows 앱 (Rust, Direct2D)
 |---|---|
 | macOS | `xcodebuild test -workspace SnowWorld.xcworkspace -scheme SnowSimulationTests` |
 | Windows | `cd windows` 후 `cargo test` (움직임 테스트는 macOS에서도 실행됩니다) |
+
+Windows 버전은 사진을 오려낼 때 Xuebin Qin 등이 만든 [U²-Net](https://github.com/xuebinqin/U-2-Net)의 작은 모델을 씁니다. 모델의 라이선스는 [Apache-2.0](windows/assets/u2netp-LICENSE.txt)입니다.
 
 앞으로의 계획은 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)에 있습니다.
 
