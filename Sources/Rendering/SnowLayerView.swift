@@ -25,6 +25,7 @@ final class SnowLayerView: NSView {
     }
 
     private var ballLayers: [Int: BallLayer] = [:]
+    private var slabLayers: [Int: (clip: ClippedLayer, piece: PileLayer)] = [:]
     private var snowmanLayers: [Int: SnowmanLayer] = [:]
     private let bubbleContainer = CALayer()
     private var flakeLayers: [CALayer] = []
@@ -129,6 +130,7 @@ final class SnowLayerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         renderPiles()
+        renderSlabs()
         renderBalls()
         renderSnowmen()
         renderParticles()
@@ -225,7 +227,12 @@ final class SnowLayerView: NSView {
             pileLayers[id] = nil
         }
         for (id, pile) in simulation.piles {
-            let layers = pileLayers[id] ?? makePileLayer(id)
+            let layers = pileLayers[id] ?? {
+                let new = makePileLayer()
+                pileContainer.insertSublayer(new.body, at: 0)
+                pileLayers[id] = new
+                return new
+            }()
             layers.body.position = pile.surface.start
             if layers.revision != pile.revision || needsNewPath(from: layers.surface, to: pile.surface) {
                 let cells = visibleRuns(of: pile)
@@ -237,20 +244,37 @@ final class SnowLayerView: NSView {
         }
     }
 
-    private func makePileLayer(_ id: String) -> PileLayer {
+    private func renderSlabs() {
+        let ids = Set(simulation.slabs.map(\.id))
+        for (id, layers) in slabLayers where !ids.contains(id) {
+            layers.clip.layer.removeFromSuperlayer()
+            slabLayers[id] = nil
+        }
+        for slab in simulation.slabs {
+            let layers = slabLayers[slab.id] ?? {
+                let new = (clip: ClippedLayer(), piece: makePileLayer())
+                new.piece.body.path = path(for: slab.pile, runs: [0..<slab.pile.depths.count], scale: 1)
+                new.piece.shade.path = path(for: slab.pile, runs: [0..<slab.pile.depths.count], scale: 0.42)
+                new.clip.layer.addSublayer(new.piece.body)
+                pileContainer.addSublayer(new.clip.layer)
+                slabLayers[slab.id] = new
+                return new
+            }()
+            let surface = slab.pile.surface
+            layers.piece.body.position = surface.start
+            let box = CGRect(x: surface.start.x - 1, y: surface.start.y - 3, width: surface.width + 2, height: surface.maxDepth + 8)
+            // Like loose clumps, it never crosses the window in use.
+            layers.clip.update(box: box, behind: Array(simulation.windows.prefix(1)))
+        }
+    }
+
+    private func makePileLayer() -> PileLayer {
         let layers = PileLayer()
         layers.body.fillColor = CGColor(srgbRed: 0.965, green: 0.985, blue: 1, alpha: 1)
         layers.body.strokeColor = CGColor(srgbRed: 0.55, green: 0.68, blue: 0.82, alpha: 0.45)
         layers.body.lineWidth = 0.5
         layers.shade.fillColor = CGColor(srgbRed: 0.68, green: 0.80, blue: 0.92, alpha: 0.5)
         layers.body.addSublayer(layers.shade)
-        // Snow on a window that comes back fades in rather than popping up.
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.duration = 0.2
-        layers.body.add(fade, forKey: "fade")
-        pileContainer.insertSublayer(layers.body, at: 0)
-        pileLayers[id] = layers
         return layers
     }
 

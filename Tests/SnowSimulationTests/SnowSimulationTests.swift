@@ -85,8 +85,9 @@ final class SnowSimulationTests: XCTestCase {
         run(simulation, seconds: 10, surfaces: [surface(), dock])
         let before = try XCTUnwrap(simulation.piles["dock"]).volume
         simulation.step(1.0 / 60, surfaces: [dock])
-        XCTAssertTrue(simulation.particles.contains(where: \.isClump))
+        XCTAssertFalse(simulation.slabs.isEmpty)
         run(simulation, seconds: 3, surfaces: [dock])
+        XCTAssertTrue(simulation.slabs.isEmpty)
         XCTAssertGreaterThan(try XCTUnwrap(simulation.piles["dock"]).volume, before)
         XCTAssertTrue(simulation.particles.isEmpty)
     }
@@ -401,5 +402,79 @@ final class SnowSimulationTests: XCTestCase {
         simulation.step(1.0 / 60, surfaces: dockAndGround)
         XCTAssertEqual(simulation.balls.map(\.id), [103])
         XCTAssertTrue(simulation.snowmen.isEmpty)
+    }
+
+    /// Two windows with settled snow, and nothing more falling from the sky.
+    private func snowedIn() -> (simulation: SnowSimulation, windows: [SnowSurface]) {
+        let simulation = makeSimulation()
+        let windows = [surface("a", x: 100...400, y: 300), surface("b", x: 420...700, y: 250)]
+        run(simulation, seconds: 60, surfaces: windows + dockAndGround)
+        simulation.isSnowing = false
+        run(simulation, seconds: 10, surfaces: windows + dockAndGround)
+        return (simulation, windows)
+    }
+
+    func testSnowDropsInPlaceWhenAllWindowsLeave() throws {
+        let (simulation, windows) = snowedIn()
+        simulation.snowmen = [Snowman(id: 1, position: CGPoint(x: 250, y: 300), radius: 24, support: "a")]
+        let lying = windows.reduce(0) { $0 + (simulation.piles[$1.id]?.volume ?? 0) }
+        simulation.step(1.0 / 60, surfaces: dockAndGround)
+        XCTAssertEqual(simulation.slabs.reduce(0) { $0 + $1.pile.volume }, lying, accuracy: lying * 0.05)
+        for slab in simulation.slabs {
+            XCTAssertEqual(slab.pile.surface.start.y, slab.origin == "a" ? 300 : 250, accuracy: 3)
+        }
+        run(simulation, seconds: 0.25, surfaces: dockAndGround)
+        XCTAssertLessThan(try XCTUnwrap(simulation.snowmen.first).position.y, 285)
+        run(simulation, seconds: 2, surfaces: dockAndGround)
+        XCTAssertTrue(simulation.slabs.isEmpty)
+        // It fell, so the windows come back bare.
+        simulation.step(1.0 / 60, surfaces: windows + dockAndGround)
+        XCTAssertEqual(simulation.piles["a"]?.volume, 0)
+    }
+
+    func testSnowStaysBehindWhenAWindowIsMinimized() throws {
+        let (simulation, windows) = snowedIn()
+        var sinking = windows[0]
+        for step in [4, 9, 13, 8] as [CGFloat] {
+            sinking.start.y -= step
+            sinking.end.y -= step
+            simulation.step(1.0 / 60, surfaces: [sinking, windows[1]] + dockAndGround)
+        }
+        XCTAssertEqual(try XCTUnwrap(simulation.piles["a"]).volume, 0)
+        XCTAssertGreaterThan(try XCTUnwrap(simulation.slabs.map(\.pile.surface.start.y).max()), 290)
+        XCTAssertFalse(simulation.slabs.contains { $0.origin == "b" })
+    }
+
+    func testSnowStaysOnAWindowDraggedDown() throws {
+        let (simulation, windows) = snowedIn()
+        var dragged = windows[0]
+        simulation.isMouseDown = true
+        for frame in 0..<12 {
+            // The last steps arrive just after the button is let go.
+            if frame == 10 { simulation.isMouseDown = false }
+            dragged.start.y -= 14
+            dragged.end.y -= 14
+            simulation.step(1.0 / 60, surfaces: [dragged, windows[1]] + dockAndGround)
+        }
+        run(simulation, seconds: 0.5, surfaces: [dragged, windows[1]] + dockAndGround)
+        XCTAssertTrue(simulation.slabs.isEmpty)
+        XCTAssertGreaterThan(try XCTUnwrap(simulation.piles["a"]).volume, 100)
+    }
+
+    func testSlabsLandingOnTopOfEachOtherStopAtTheDock() {
+        let simulation = makeSimulation()
+        func deep(_ id: String, _ kind: SnowSurface.Kind, y: CGFloat) -> SnowSurface {
+            SnowSurface(id: id, kind: kind, start: CGPoint(x: 50, y: y), end: CGPoint(x: 750, y: y), visible: [50...750], maxDepth: 32)
+        }
+        let dockAndGround = [deep("dock", .dock, y: 60), surface("ground", x: 0...800, y: 0, kind: .ground)]
+        let windows = (0..<6).map { deep("w\($0)", .window, y: 260 + CGFloat($0) * 11) }
+        run(simulation, seconds: 45, surfaces: windows + dockAndGround)
+        simulation.step(1.0 / 60, surfaces: dockAndGround)
+        XCTAssertGreaterThan(simulation.slabs.count, 10)
+        for _ in 0..<120 {
+            simulation.step(1.0 / 60, surfaces: dockAndGround)
+            for slab in simulation.slabs { XCTAssertGreaterThanOrEqual(slab.pile.surface.start.y, 60) }
+        }
+        XCTAssertTrue(simulation.slabs.isEmpty)
     }
 }
