@@ -4,6 +4,10 @@ import CoreGraphics
 struct SnowCharacter: Equatable {
     let id: String
     var size: CGSize
+    var name = ""
+    var tone = CharacterTone.basic
+    /// Written by the user. If there are any, it says nothing else.
+    var lines: [String] = []
 }
 
 /// Characters share everything with snowmen except that they walk about and never break.
@@ -23,7 +27,7 @@ extension SnowSimulation {
                 nextBodyID += 1
                 var new = Snowman(id: nextBodyID, position: entrance(order), radius: character.size.width / 2)
                 new.character = character
-                new.say(pick(SnowmanChat.arrivals))
+                new.say(new.line(for: .arrival, random: &random))
                 snowmen.append(new)
                 continue
             }

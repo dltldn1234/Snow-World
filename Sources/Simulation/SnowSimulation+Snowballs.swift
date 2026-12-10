@@ -88,7 +88,7 @@ extension SnowSimulation {
             heldSnowman = snowmen[index].id
             grabOffset = CGVector(dx: snowmen[index].position.x - point.x, dy: snowmen[index].position.y - point.y)
             snowmen[index].support = nil
-            snowmen[index].say(pick(SnowmanChat.lifted))
+            snowmen[index].say(snowmen[index].line(for: .lifted, random: &random))
             return
         }
         if let index = ball(at: point) {
@@ -428,7 +428,7 @@ extension SnowSimulation {
                     snowman.passing = nil
                     snowman.velocity = .zero
                     // One that just hopped out of a present is still introducing itself.
-                    if impact > 150, snowman.age > 1 { snowman.say(pick(SnowmanChat.landed)) }
+                    if impact > 150, snowman.age > 1 { snowman.say(snowman.line(for: .landed, random: &random)) }
                     if snowman.character != nil, impact > 400 { plop(&snowman, on: id) }
                 }
             }
@@ -492,7 +492,7 @@ extension SnowSimulation {
             snowmen[index].support = nil
             snowmen[index].passing = id
             snowmen[index].velocity = CGVector(dx: direction * value(80, 260), dy: value(200, 340))
-            snowmen[index].say(pick(SnowmanChat.tossed))
+            snowmen[index].say(snowmen[index].line(for: .tossed, random: &random))
         }
         for index in gifts.indices where gifts[index].support == id {
             gifts[index].support = nil

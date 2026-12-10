@@ -4,11 +4,44 @@ import UniformTypeIdentifiers
 
 struct CustomCharacter: Codable, Identifiable, Equatable {
     static let heights: ClosedRange<Double> = 50...200
+    static let nameLimit = 20
+    /// More than this would not fit in a speech bubble.
+    static let lineLimit = 60
 
     let id: String
     var height = 96.0
     var isFlipped = false
     var isShown = true
+    var name = ""
+    var tone = CharacterTone.basic
+    /// What it says instead of the built-in lines.
+    var lines: [String] = []
+
+    static func clean(name: String) -> String {
+        String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit))
+    }
+
+    /// One line of text becomes one thing to say.
+    static func lines(from text: String) -> [String] {
+        text.components(separatedBy: .newlines).compactMap {
+            let line = $0.trimmingCharacters(in: .whitespaces).prefix(lineLimit)
+            return line.isEmpty ? nil : String(line)
+        }
+    }
+}
+
+extension CustomCharacter {
+    /// Files from before a field existed, or with a tone this version does not know, must still load.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try saved.decode(String.self, forKey: .id))
+        height = (try? saved.decode(Double.self, forKey: .height)) ?? height
+        isFlipped = (try? saved.decode(Bool.self, forKey: .isFlipped)) ?? isFlipped
+        isShown = (try? saved.decode(Bool.self, forKey: .isShown)) ?? isShown
+        name = (try? saved.decode(String.self, forKey: .name)) ?? name
+        tone = (try? saved.decode(CharacterTone.self, forKey: .tone)) ?? tone
+        lines = (try? saved.decode([String].self, forKey: .lines)) ?? lines
+    }
 }
 
 /// Characters made from the user's own pictures. They are kept in Application Support and never leave this Mac.
@@ -35,7 +68,10 @@ final class CharacterStore: ObservableObject {
         characters.filter(\.isShown).compactMap { character in
             guard let image = images[character.id], image.height > 0 else { return nil }
             let ratio = min(max(Double(image.width) / Double(image.height), 0.25), 3)
-            return SnowCharacter(id: character.id, size: CGSize(width: character.height * ratio, height: character.height))
+            return SnowCharacter(
+                id: character.id, size: CGSize(width: character.height * ratio, height: character.height),
+                name: character.name, tone: character.tone, lines: character.lines
+            )
         }
     }
 

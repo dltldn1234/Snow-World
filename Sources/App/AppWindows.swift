@@ -31,7 +31,7 @@ final class AppWindows {
             window = NSWindow(contentViewController: NSHostingController(rootView: CharactersView(store: overlayController.characters)))
             window.title = "내 캐릭터"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.setContentSize(CGSize(width: 520, height: 420))
+            window.setContentSize(CGSize(width: 560, height: 480))
         case .snow:
             window = NSWindow(contentViewController: NSHostingController(rootView: SnowSettingsView(settings: settings)))
             window.title = "눈 설정"

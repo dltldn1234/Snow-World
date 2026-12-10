@@ -36,6 +36,7 @@ struct Snowman {
     /// -1 looks left, 1 looks right.
     var facing: CGFloat = 0
     var speech: Speech?
+    private(set) var lastLine: String?
     /// Someone is talking to it.
     var isListening = false
     /// Time left hopping for joy after a chat.
@@ -64,6 +65,7 @@ struct Snowman {
     }
 
     mutating func say(_ text: String) {
+        lastLine = text
         speech = Speech(text: text, remaining: 1.8 + CGFloat(text.count) * 0.09)
     }
 }
