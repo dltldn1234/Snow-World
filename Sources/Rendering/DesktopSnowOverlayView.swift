@@ -45,7 +45,7 @@ struct DesktopSnowOverlayView: View {
                                 if phase > 9, cell.isMultiple(of: 5) {
                                     let fallTime = phase - 9
                                     let fallY = y + CGFloat(fallTime * fallTime * 2.1)
-                                    let radius = CGFloat(1.5 + (cell % 3))
+                                    let radius = CGFloat(1.5 + Double(cell % 3))
                                     let clump = CGRect(x: (left + right) * 0.5 - radius, y: fallY, width: radius * 2, height: radius * 2)
                                     context.fill(Path(ellipseIn: clump), with: .color(snow.opacity(max(0.15, 0.85 - fallTime * 0.12))))
                                 }

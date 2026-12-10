@@ -65,7 +65,7 @@ struct SnowSurfaceCanvas: View {
                                 let slide = min(0.16, gravity + abs(oscillation))
                                 let cx = centerX + (dx >= 0 ? 1 : -1) * slide * 9
                                 let cy = centerY + (dy > 0 ? 1 : -1) * slide * 5
-                                let radius = CGFloat(1.2 + (sample % 3)) * progress
+                                let radius = CGFloat(1.2 + Double(sample % 3)) * progress
                                 context.fill(
                                     Path(ellipseIn: CGRect(x: cx-radius, y: cy-radius, width: radius*2, height: radius*2)),
                                     with: .color(snow.opacity(0.9))
