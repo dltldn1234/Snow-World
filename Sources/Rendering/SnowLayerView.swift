@@ -27,6 +27,7 @@ final class SnowLayerView: NSView {
     private var ballLayers: [Int: BallLayer] = [:]
     private var slabLayers: [Int: (clip: ClippedLayer, piece: PileLayer)] = [:]
     private var snowmanLayers: [Int: SnowmanLayer] = [:]
+    private var giftLayers: [Int: GiftLayer] = [:]
     private var characterLayers: [Int: CharacterLayer] = [:]
     /// The picture of a character, and whether it faces left.
     var characterImage: (String) -> (image: CGImage, isFlipped: Bool)? = { _ in nil }
@@ -143,6 +144,7 @@ final class SnowLayerView: NSView {
         renderSlabs()
         renderBalls()
         renderSnowmen()
+        renderGifts()
         renderParticles()
         CATransaction.commit()
     }
@@ -225,6 +227,25 @@ final class SnowLayerView: NSView {
                 snowman, isAway: !isHeld && snowman.support.map(simulation.away.contains) == true,
                 behind: isHeld ? [] : simulation.cover(for: snowman.support), windows: simulation.windows, in: bounds.size
             )
+        }
+    }
+
+    private func renderGifts() {
+        let ids = Set(simulation.gifts.map(\.id))
+        for (id, layer) in giftLayers where !ids.contains(id) {
+            layer.clip.layer.removeFromSuperlayer()
+            giftLayers[id] = nil
+        }
+        for gift in simulation.gifts {
+            let layer = giftLayers[gift.id] ?? {
+                let new = GiftLayer(id: gift.id)
+                // In front of the snowman that climbs out of it.
+                new.clip.layer.zPosition = 0.5
+                pileContainer.addSublayer(new.clip.layer)
+                giftLayers[gift.id] = new
+                return new
+            }()
+            layer.update(gift, isAway: gift.support.map(simulation.away.contains) == true, behind: simulation.cover(for: gift))
         }
     }
 

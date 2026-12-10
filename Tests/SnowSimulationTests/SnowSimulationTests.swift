@@ -351,7 +351,7 @@ final class SnowSimulationTests: XCTestCase {
 
     func testLinesDoNotEndStiffly() {
         let all = (SnowmanChat.dialogues + SnowmanChat.greetings).flatMap { $0 } + SnowmanChat.thoughts
-            + SnowmanChat.births + SnowmanChat.lifted + SnowmanChat.landed + SnowmanChat.tossed
+            + SnowmanChat.births + SnowmanChat.unwrapped + SnowmanChat.lifted + SnowmanChat.landed + SnowmanChat.tossed
         XCTAssertEqual(all.filter { $0.hasSuffix(".") }, [])
     }
 
@@ -550,5 +550,67 @@ final class SnowSimulationTests: XCTestCase {
             XCTAssertEqual(pixels.alpha(0, 0), 0)
             XCTAssertEqual(pixels.alpha(cutout.width / 2, cutout.height / 2), 255)
         }
+    }
+
+    // MARK: - Presents
+
+    private func simulationWithLandedGift() throws -> SnowSimulation {
+        let simulation = simulationWithBalls([])
+        XCTAssertTrue(simulation.dropGift(at: CGPoint(x: 400, y: 350)))
+        run(simulation, seconds: 4, surfaces: dockAndGround)
+        XCTAssertEqual(try XCTUnwrap(simulation.gifts.first).support, "dock")
+        return simulation
+    }
+
+    func testClickingAGiftReleasesOneSnowman() throws {
+        let simulation = try simulationWithLandedGift()
+        run(simulation, seconds: 5, surfaces: dockAndGround)
+        XCTAssertTrue(simulation.snowmen.isEmpty)
+        let gift = try XCTUnwrap(simulation.gifts.first)
+        let point = CGPoint(x: gift.position.x, y: gift.position.y + 15)
+        XCTAssertTrue(simulation.canGrab(at: point))
+        for isPressed in [true, false, true, false] {
+            simulation.pointer = SnowPointer(position: point, isPressed: isPressed)
+            run(simulation, seconds: 0.1, surfaces: dockAndGround)
+        }
+        simulation.pointer = nil
+        run(simulation, seconds: 1.2, surfaces: dockAndGround)
+        XCTAssertEqual(simulation.snowmen.count, 1)
+        XCTAssertEqual(simulation.snowmen.first?.support, "dock")
+        XCTAssertTrue(SnowmanChat.unwrapped.contains(try XCTUnwrap(simulation.snowmen.first?.speech).text))
+        run(simulation, seconds: 1.5, surfaces: dockAndGround)
+        XCTAssertTrue(simulation.gifts.isEmpty)
+        XCTAssertEqual(simulation.snowmen.count, 1)
+    }
+
+    func testGiftCannotBeOpenedInTheAirOrBehindAWindow() throws {
+        let simulation = simulationWithBalls([])
+        simulation.dropGift(at: CGPoint(x: 400, y: 350))
+        XCTAssertNil(simulation.gift(at: CGPoint(x: 400, y: 365)))
+
+        let landed = try simulationWithLandedGift()
+        let gift = try XCTUnwrap(landed.gifts.first)
+        var covered = dockAndGround
+        for index in covered.indices { covered[index].cover = [CGRect(x: 300, y: 0, width: 200, height: 300)] }
+        run(landed, seconds: 0.1, surfaces: covered)
+        XCTAssertNil(landed.gift(at: CGPoint(x: gift.position.x, y: gift.position.y + 15)))
+        XCTAssertFalse(landed.dropGift(at: CGPoint(x: 400, y: 250)))
+    }
+
+    func testGiftFallsOnWhenItsWindowCloses() throws {
+        let simulation = simulationWithBalls([])
+        let surfaces = [surface()] + dockAndGround
+        run(simulation, seconds: 0.1, surfaces: surfaces)
+        simulation.dropGift(at: CGPoint(x: 400, y: 350))
+        run(simulation, seconds: 3, surfaces: surfaces)
+        XCTAssertEqual(simulation.gifts.first?.support, "window")
+        run(simulation, seconds: 2, surfaces: dockAndGround)
+        XCTAssertEqual(simulation.gifts.first?.support, "dock")
+    }
+
+    func testUnopenedGiftsAreLimited() {
+        let simulation = simulationWithBalls([])
+        let dropped = (0..<10).filter { _ in simulation.dropGift(at: CGPoint(x: 400, y: 350)) }
+        XCTAssertEqual(dropped.count, SnowSimulation.maxGifts)
     }
 }

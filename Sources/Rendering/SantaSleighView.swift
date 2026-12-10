@@ -7,6 +7,8 @@ struct SantaSleighView: View {
     var isInView: () -> Bool = { true }
     /// Window frames from the bottom left of the view. Santa passes behind them.
     var windows: () -> [CGRect] = { [] }
+    /// Drops a present from the sleigh, given as a fraction of the view from its top left. False if there is no good spot.
+    var dropGift: (CGPoint) -> Bool = { _ in false }
     @State private var flight: SantaFlight?
 
     private static let firstDelay: Double = 8
@@ -33,7 +35,7 @@ struct SantaSleighView: View {
                 guard isInView() else { delay = 5; continue }
                 let next = SantaFlight()
                 flight = next
-                try? await Task.sleep(nanoseconds: UInt64((SantaFlight.duration + SantaFlight.sparkleLife) * 1_000_000_000))
+                await dropGifts(during: next)
                 guard !Task.isCancelled else { return }
                 flight = nil
                 delay = .random(in: Self.pause)
@@ -43,6 +45,20 @@ struct SantaSleighView: View {
 }
 
 private extension SantaSleighView {
+    /// Lasts as long as the flight. A present waits for the next clear spot if a window is in the way.
+    @MainActor
+    func dropGifts(during flight: SantaFlight) async {
+        var times = [Double.random(in: 2.5...5.5)]
+        if Bool.random() { times.append(.random(in: 6.5...9)) }
+        while !Task.isCancelled {
+            let time = Date().timeIntervalSince(flight.startedAt)
+            guard time < SantaFlight.duration + SantaFlight.sparkleLife else { return }
+            if let next = times.first, time >= next, time < 10.2,
+               dropGift(flight.position(at: time, in: CGSize(width: 1, height: 1))) { times.removeFirst() }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
     func sky(in size: CGSize) -> CGPath {
         let covers = windows().map { CGRect(x: $0.minX, y: size.height - $0.maxY, width: $0.width, height: $0.height) }
         return .visible(in: CGRect(origin: .zero, size: size), behind: covers)
