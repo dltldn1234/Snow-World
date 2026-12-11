@@ -273,10 +273,10 @@ extension SnowSimulation {
                 picked += taken * pile.cellWidth
             }
             if picked > 0 {
-                if ball.radius < Snowball.maxRadius {
-                    ball.gain(area: picked * 0.7)
+                if ball.radius < biggestBall {
+                    ball.gain(area: picked * 0.7, upTo: biggestBall)
                 } else if picked > 12 {
-                    // Too big to grow: it ploughs the snow out of the way instead.
+                    // As big as the screen allows: it ploughs the snow out of the way instead.
                     let ahead: CGFloat = distance > 0 ? 1 : -1
                     let spot = CGPoint(x: ball.position.x + ahead * ball.radius * 0.7, y: pile.surface.baseline(at: ball.position.x) + 8)
                     dropClump(at: spot, velocity: CGVector(dx: ahead * value(60, 220), dy: value(90, 240)))
@@ -370,6 +370,9 @@ extension SnowSimulation {
         }
     }
 
+    /// A ball any bigger would no longer fit between the floor and the top of the screen.
+    var biggestBall: CGFloat { max(10, min(size.width, size.height) / 2) }
+
     // MARK: - Snowmen
 
     private func bringStacksToLife() {
@@ -380,7 +383,8 @@ extension SnowSimulation {
             let parts = [top.id, middle.id, bottom.id]
             balls.removeAll { parts.contains($0.id) }
             nextBodyID += 1
-            let radius = min(max(max(bottom.radius, middle.radius, top.radius), 18), 34)
+            // As big as the balls it was made of, however big or small they were.
+            let radius = max(bottom.radius, middle.radius, top.radius)
             var snowman = Snowman(
                 id: nextBodyID, position: CGPoint(x: bottom.position.x, y: floor(of: pile, at: bottom.position.x)),
                 radius: radius, support: support
