@@ -36,6 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A `.snowcharacter` file opened in Finder joins the user's characters.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == SharedCharacter.fileExtension }
+        guard !files.isEmpty else { return }
+        windows.show(.characters)
+        Task { await overlayController.characters.add(files) }
+    }
 }
 
 private struct SnowMenu: View {
