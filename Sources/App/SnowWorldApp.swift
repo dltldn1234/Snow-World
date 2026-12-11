@@ -7,7 +7,7 @@ struct SnowWorldApp: App {
 
     var body: some Scene {
         MenuBarExtra("Snow World", systemImage: "snowflake") {
-            SnowMenu(settings: delegate.settings, overlayController: delegate.overlayController, windows: delegate.windows)
+            SnowMenu(settings: delegate.settings, overlayController: delegate.overlayController, updater: delegate.updater, windows: delegate.windows)
         }
         .menuBarExtraStyle(.menu)
 
@@ -24,6 +24,7 @@ struct SnowWorldApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings = SnowSettings()
     let overlayController = DesktopOverlayController()
+    let updater = AppUpdater()
     private(set) lazy var windows = AppWindows(settings: settings, overlayController: overlayController)
     private lazy var sidePanel = SidePanelController(windows: windows)
 
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlayController.start(settings: settings)
         sidePanel.start(settings: settings)
         LaunchAtLogin.enableOnFirstInstalledLaunch()
+        updater.start()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -41,6 +43,7 @@ private struct SnowMenu: View {
 
     @ObservedObject var settings: SnowSettings
     @ObservedObject var overlayController: DesktopOverlayController
+    @ObservedObject var updater: AppUpdater
     let windows: AppWindows
     @Environment(\.openWindow) private var openWindow
     @State private var launchesAtLogin = LaunchAtLogin.isEnabled
@@ -69,6 +72,10 @@ private struct SnowMenu: View {
 
         Divider()
 
+        if let status = updater.status { Text(status) }
+        if updater.releasePage != nil {
+            Button("새 버전 받으러 가기…") { updater.openReleasePage() }
+        }
         Toggle("로그인 시 자동 실행", isOn: Binding(
             get: { launchesAtLogin },
             set: { LaunchAtLogin.set($0); launchesAtLogin = LaunchAtLogin.isEnabled }
