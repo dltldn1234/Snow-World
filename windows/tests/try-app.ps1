@@ -21,8 +21,6 @@ public static class Desk {
 }
 '@
 [Desk]::SetProcessDPIAware() | Out-Null
-# As large as a laptop screen like the LG gram, if the virtual display allows it.
-try { Set-DisplayResolution -Width 2560 -Height 1600 -Force -ErrorAction Stop; Start-Sleep 3 } catch { Write-Host "Resolution unchanged: $_" }
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "Screen: $screen"
 
@@ -109,6 +107,9 @@ $graphics.DrawImage($face, 150, 80, 200, 250)
 $file = Join-Path $env:PUBLIC 'photo.png'
 $photo.Save($file)
 Press $characters 15
+# Typing before the dialog is up would go nowhere.
+foreach ($try in 1..40) { if ([Desk]::FindWindow('#32770', [NullString]::Value) -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 250 }
+Start-Sleep -Milliseconds 500
 [System.Windows.Forms.SendKeys]::SendWait("$file{ENTER}")
 $list = Join-Path $folder 'characters.json'
 foreach ($try in 1..40) { if ((Get-Content -Raw $list | ConvertFrom-Json).Count -eq 2) { break }; Start-Sleep -Milliseconds 500 }
