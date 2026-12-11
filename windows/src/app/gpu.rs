@@ -24,6 +24,9 @@ pub const fn rgb(r: f32, g: f32, b: f32) -> Color {
     [r, g, b, 1.0]
 }
 
+/// Direct2D keeps the textures of layers and effects for reuse, by default without a limit.
+const TEXTURE_CACHE: u64 = 24 << 20;
+
 pub struct Gpu {
     d3d: ID3D11Device,
     factory: ID2D1Factory1,
@@ -57,14 +60,30 @@ impl Gpu {
                 },
                 None,
             )?;
+            let device = factory.CreateDevice(&dxgi)?;
+            device.SetMaximumTextureMemory(TEXTURE_CACHE);
             Ok(Gpu {
-                device: factory.CreateDevice(&dxgi)?,
+                device,
                 composition: DCompositionCreateDevice(&dxgi)?,
                 write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
                 factory,
                 d3d,
                 round,
             })
+        }
+    }
+
+    /// Gives back what the drawing no longer needs, after the snow was hidden.
+    pub fn trim(&self) {
+        unsafe {
+            self.device.ClearResources(0);
+            if let Ok(context) = self.d3d.GetImmediateContext() {
+                context.ClearState();
+                context.Flush();
+            }
+            if let Ok(dxgi) = self.d3d.cast::<IDXGIDevice3>() {
+                dxgi.Trim();
+            }
         }
     }
 
