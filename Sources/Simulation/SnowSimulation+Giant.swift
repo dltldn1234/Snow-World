@@ -3,7 +3,7 @@ import CoreGraphics
 /// A hidden treat: clicking a snowman or character seven times in quick succession makes it a giant for a while.
 extension SnowSimulation {
     static let giantTaps = 7
-    static let giantDuration: CGFloat = 30
+    static let giantDuration: CGFloat = 10
     static let quakeDuration: CGFloat = 0.6
     private static let tapGap: CGFloat = 0.5
 
