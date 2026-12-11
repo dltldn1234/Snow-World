@@ -22,6 +22,11 @@ pub enum Moment {
     Landed,
     Tossed,
     Thought,
+    /// Became a giant, was too heavy to lift, saw someone else become one, and shrank back.
+    Grown,
+    Heavy,
+    Amazed,
+    Shrunk,
 }
 
 /// One line of a conversation, worded for whoever ends up saying it, in the order of `Tone::ALL`.
@@ -66,6 +71,10 @@ impl Tone {
             (Tone::Basic, Moment::Lifted) => lines::LIFTED,
             (Tone::Basic, Moment::Landed) => lines::LANDED,
             (Tone::Basic, Moment::Tossed) => lines::TOSSED,
+            (Tone::Basic, Moment::Grown) => &["흐읍… 커졌다! ⛄️", "나 대왕 눈사람이야! 👑", "우와, 다 작아 보여! 👀", "쿵! 쿵! 대왕 등장! 🦶"],
+            (Tone::Basic, Moment::Heavy) => &["끄응… 나 너무 무거워! 🏋️", "꿈쩍도 안 하지롱~ 😝", "대왕은 못 들어! 👑"],
+            (Tone::Basic, Moment::Amazed) => &["대왕 눈사람이다! 😱", "우와아, 엄청 커! 🤩", "올려다보니 고개 아파… 👀", "나도 커지고 싶다! 🙌"],
+            (Tone::Basic, Moment::Shrunk) => &["어? 다시 작아졌다! 🫢", "휴~ 원래대로! 😮‍💨", "재밌었다! 또 해 줘! 🙌"],
             (Tone::Basic, Moment::Thought) => lines::CHARACTER_THOUGHTS,
             (Tone::Polite, Moment::Arrival) => &[
                 "안녕하세요! 저 왔어요 👋",
@@ -89,6 +98,10 @@ impl Tone {
                 "흔들지 말아 주세요~ 😵‍💫",
                 "지진인가요?! 🫨",
             ],
+            (Tone::Polite, Moment::Grown) => &["어머, 제가 커졌어요! 😳", "대왕이 되었답니다 👑", "높은 곳에서 인사드려요! 👋"],
+            (Tone::Polite, Moment::Heavy) => &["죄송해요, 지금은 무거워요 🙏", "들기 힘드실 거예요 🏋️", "이대로 있을게요 😊"],
+            (Tone::Polite, Moment::Amazed) => &["어머나, 엄청 크시네요! 😱", "우와, 대왕님이세요! 👑", "올려다보니 목이 아파요 👀"],
+            (Tone::Polite, Moment::Shrunk) => &["원래대로 돌아왔어요! 😊", "즐거운 경험이었어요 ✨", "다시 작아졌네요 🫢"],
             (Tone::Polite, Moment::Thought) => &[
                 "눈이 참 예쁘네요 ❄️",
                 "산책하기 좋은 날이에요 🎶",
@@ -120,6 +133,10 @@ impl Tone {
                 "야, 흔들지 마 😑",
                 "이건 예상 못 했는데 🫨",
             ],
+            (Tone::Cool, Moment::Grown) => &["커졌다 😎", "이게 진짜 나지 👑", "다 작네 🧊"],
+            (Tone::Cool, Moment::Heavy) => &["못 들걸? 😏", "무겁다고 했지 🧊", "꿈쩍도 안 해 😑"],
+            (Tone::Cool, Moment::Amazed) => &["...좀 크네 😳", "뭐야, 저거 🤨", "나보다 크잖아 😑"],
+            (Tone::Cool, Moment::Shrunk) => &["...끝났네 🧊", "뭐, 재밌었어 😎", "원래 크기가 편하지 😑"],
             (Tone::Cool, Moment::Thought) => &[
                 "조용하니 좋네 🧊",
                 "좀 걷지 뭐 👣",
@@ -151,6 +168,10 @@ impl Tone {
                 "흐, 흔들려어... 😵‍💫",
                 "누, 누가 좀 잡아 줘...! 🙀",
             ],
+            (Tone::Shy, Moment::Grown) => &["히익, 너무 커졌어...! 🙈", "다, 다들 쳐다봐... 👉👈", "커지니까 부끄러워... 😳"],
+            (Tone::Shy, Moment::Heavy) => &["무, 무거워서 미안... 🥺", "지금은 못 들어... 👉👈", "그냥 여기 있을게... 🙈"],
+            (Tone::Shy, Moment::Amazed) => &["으, 엄청 커... 😳", "무, 무서워... 🙀", "멋지다... 🥺"],
+            (Tone::Shy, Moment::Shrunk) => &["휴... 작아졌다 😮‍💨", "아무도 못 봤지...? 🙈", "조금 재밌었어... ☺️"],
             (Tone::Shy, Moment::Thought) => &[
                 "누가 말 걸어 주면 좋겠다... 🥺",
                 "살금살금... 👣",

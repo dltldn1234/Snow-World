@@ -178,6 +178,14 @@ impl Screen {
                 }
             }
         }
+        // A giant character is drawn from a sharper picture, kept only while it is big.
+        let wanted = self.simulation.snowmen.iter().filter(|s| s.scale() > 1.5).find_map(|s| s.character.as_ref());
+        let wanted = wanted.map(|c| c.id.clone());
+        if scene.large_id() != wanted.as_deref() {
+            let file = wanted.as_ref().and_then(|id| model.lock().ok().map(|m| m.large_file(id)));
+            let picture = file.and_then(|f| image::open(f).ok()).map(|p| p.into_rgba8());
+            scene.set_large(canvas, wanted, picture.as_ref())?;
+        }
         canvas.draw(gpu, true, |p| scene.draw(p, &self.simulation, &self.santa))
     }
 

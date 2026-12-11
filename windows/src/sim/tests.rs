@@ -332,7 +332,17 @@ fn tone_decides_what_is_said() {
     let heard = listen(&mut sim, "b", 180);
     let cool = Tone::Cool as usize;
     let is_scripted = |line: &String| voice::TONE_DIALOGUES.concat().iter().any(|l| l[cool] == line);
-    let moments = [Moment::Arrival, Moment::Lifted, Moment::Landed, Moment::Tossed, Moment::Thought];
+    let moments = [
+        Moment::Arrival,
+        Moment::Lifted,
+        Moment::Landed,
+        Moment::Tossed,
+        Moment::Thought,
+        Moment::Grown,
+        Moment::Heavy,
+        Moment::Amazed,
+        Moment::Shrunk,
+    ];
     let is_own = |line: &String| moments.iter().any(|m| Tone::Cool.lines(*m).contains(&line.as_str()));
     assert!(heard.iter().any(is_scripted));
     assert!(heard.iter().all(|line| is_scripted(line) || is_own(line)), "{heard:?}");
@@ -344,4 +354,59 @@ fn names_are_called_with_the_right_particle() {
     assert_eq!(Tone::Basic.address("길동"), "길동아, ");
     assert_eq!(Tone::Shy.address("Momo"), "Momo, ");
     assert_eq!(Tone::Polite.address("우사기"), "우사기 님, ");
+}
+
+fn click(sim: &mut Simulation, at: Point, times: u32, gap: f64) {
+    for _ in 0..times {
+        sim.pointer = Some(Pointer { position: at, is_pressed: true });
+        run(sim, gap / 2.0, &floor());
+        sim.pointer = Some(Pointer { position: at, is_pressed: false });
+        run(sim, gap / 2.0, &floor());
+    }
+    sim.pointer = None;
+}
+
+fn body_of(sim: &Simulation, id: u32) -> Point {
+    let snowman = sim.snowmen.iter().find(|s| s.id == id).expect("snowman");
+    pt(snowman.position.x, snowman.position.y + 30.0)
+}
+
+#[test]
+fn seven_quick_clicks_make_a_giant_for_a_while() {
+    let mut sim = calm();
+    sim.snowmen = vec![standing(1, 250.0), standing(2, 550.0)];
+    run(&mut sim, 0.5, &floor());
+    let at = body_of(&sim, 1);
+    click(&mut sim, at, giant::GIANT_TAPS, 0.2);
+    let giants = |sim: &Simulation| sim.snowmen.iter().filter(|s| s.is_giant()).map(|s| s.id).collect::<Vec<_>>();
+    assert_eq!(giants(&sim), [1]);
+    assert!(sim.quake > 0.0);
+    run(&mut sim, 3.0, &floor());
+    let giant = sim.snowmen.iter().find(|s| s.id == 1).unwrap();
+    assert!(giant.height() > sim.height / 3.0 * 0.9, "{}", giant.height());
+    assert_eq!(giant.support, Some(TASKBAR));
+
+    // Too heavy to lift, and the only giant.
+    let at = body_of(&sim, 1);
+    click(&mut sim, at, 1, 0.2);
+    assert_eq!(sim.snowmen.iter().find(|s| s.id == 1).unwrap().support, Some(TASKBAR));
+    let at = body_of(&sim, 2);
+    click(&mut sim, at, giant::GIANT_TAPS, 0.2);
+    assert_eq!(giants(&sim), [1]);
+
+    run(&mut sim, 32.0, &floor());
+    let back = sim.snowmen.iter().find(|s| s.id == 1).unwrap();
+    assert!(!back.is_giant());
+    assert_eq!(back.radius, 22.0);
+    assert_eq!(back.support, Some(TASKBAR));
+}
+
+#[test]
+fn slow_clicks_make_no_giant() {
+    let mut sim = calm();
+    sim.snowmen = vec![standing(1, 250.0)];
+    run(&mut sim, 0.5, &floor());
+    let at = body_of(&sim, 1);
+    click(&mut sim, at, giant::GIANT_TAPS, 0.8);
+    assert!(!sim.snowmen.iter().any(Snowman::is_giant));
 }

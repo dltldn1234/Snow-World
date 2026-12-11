@@ -65,6 +65,8 @@ pub struct Scene {
     knitted: ID2D1PathGeometry,
     band: ID2D1PathGeometry,
     characters: HashMap<String, (ID2D1Bitmap1, bool)>,
+    /// The sharper picture of the one character drawn big, if it has one.
+    large: Option<(String, Option<ID2D1Bitmap1>)>,
     piles: HashMap<u64, PileShape>,
     looks: HashMap<u32, Look>,
     texts: HashMap<u32, (String, Text)>,
@@ -140,6 +142,7 @@ impl Scene {
                 p.cubic((-k, 2.0), (-18.0, -16.0 + k), -18.0, -16.0);
             })?,
             characters: HashMap::new(),
+            large: None,
             piles: HashMap::new(),
             looks: HashMap::new(),
             texts: HashMap::new(),
@@ -158,7 +161,25 @@ impl Scene {
         Ok(())
     }
 
+    /// Which character the sharper picture was last asked for.
+    pub fn large_id(&self) -> Option<&str> {
+        self.large.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    pub fn set_large(&mut self, canvas: &Canvas, id: Option<String>, picture: Option<&image::RgbaImage>) -> Result<()> {
+        self.large = match id {
+            Some(id) => Some((id, picture.map(|p| canvas.picture(p)).transpose()?)),
+            None => None,
+        };
+        Ok(())
+    }
+
     pub fn draw(&mut self, p: &mut Painter, sim: &Simulation, santa: &Santa) -> Result<()> {
+        // The screen shakes for a moment as a giant stands up.
+        let shake = sim.quake_offset();
+        if shake != 0.0 {
+            p.shift(shake);
+        }
         if let Some(flight) = &santa.flight {
             self.draw_santa(p, flight, sim)?;
         }
@@ -471,7 +492,13 @@ impl Scene {
         covers: &[Rect],
     ) -> Result<()> {
         let Some(body) = &snowman.character else { return Ok(()) };
-        let Some((picture, is_flipped)) = self.characters.get(&body.id) else { return Ok(()) };
+        let Some((small, is_flipped)) = self.characters.get(&body.id) else { return Ok(()) };
+        let picture = match &self.large {
+            Some((id, Some(large))) if *id == body.id && snowman.scale() > 1.5 => large,
+            _ => small,
+        };
+        let scale = snowman.scale();
+        let body = &snow_core::sim::Character { width: body.width * scale, height: body.height * scale, ..body.clone() };
         let time = snowman.age;
         let is_airborne = snowman.support.is_none();
         let is_walking = !is_airborne && snowman.pace != 0.0;

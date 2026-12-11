@@ -81,6 +81,13 @@ pub struct Snowman {
     /// Time left sitting in the snow after a hard landing.
     pub stun: f64,
     pub(super) away_time: f64,
+    /// Its own radius while it is a giant or shrinks back; `radius` is then the size it has grown to.
+    pub base: Option<f64>,
+    /// Time left as a giant.
+    pub giant_time: f64,
+    /// Quick clicks in a row, and its age at the last one.
+    pub(super) taps: u32,
+    pub(super) last_tap: f64,
 }
 
 impl Snowman {
@@ -106,11 +113,24 @@ impl Snowman {
             mood_time: 1.0,
             stun: 0.0,
             away_time: 0.0,
+            base: None,
+            giant_time: 0.0,
+            taps: 0,
+            last_tap: -1.0,
         }
     }
 
+    pub fn is_giant(&self) -> bool {
+        self.base.is_some()
+    }
+
+    /// How much bigger than its own size it is now.
+    pub fn scale(&self) -> f64 {
+        self.base.map_or(1.0, |base| self.radius / base)
+    }
+
     pub fn height(&self) -> f64 {
-        self.character.as_ref().map_or(self.radius * 4.1, |c| c.height)
+        self.character.as_ref().map_or(self.radius * 4.1, |c| c.height * self.scale())
     }
 
     fn contains(&self, p: Point) -> bool {
@@ -218,11 +238,21 @@ impl Simulation {
             return;
         }
         if let Some(index) = self.snowman_at(point) {
+            if self.tap(index) {
+                return;
+            }
             let snowman = &mut self.snowmen[index];
+            if snowman.is_giant() {
+                // Far too heavy to lift.
+                snowman.say(&snowman.line(Moment::Heavy, &mut self.random));
+                return;
+            }
             self.held_snowman = Some(snowman.id);
             self.grab_offset = pt(snowman.position.x - point.x, snowman.position.y - point.y);
             snowman.support = None;
-            snowman.say(&snowman.line(Moment::Lifted, &mut self.random));
+            if snowman.taps <= 1 {
+                snowman.say(&snowman.line(Moment::Lifted, &mut self.random));
+            }
             return;
         }
         if let Some(index) = self.ball_at(point) {
@@ -274,6 +304,7 @@ impl Simulation {
         self.bring_stacks_to_life();
         self.update_gifts(dt);
         self.update_characters(dt);
+        self.update_giants(dt);
         self.update_snowmen(dt);
         // Only those in plain sight and standing still chat, so nobody seems to talk to thin air.
         let busy: BTreeSet<u32> = self
@@ -566,7 +597,9 @@ impl Simulation {
     pub(super) fn welcome(&mut self, snowman: Snowman) {
         if self.snowmen.iter().filter(|s| s.character.is_none()).count() >= MAX_SNOWMEN {
             let held = self.held_snowman;
-            if let Some(oldest) = self.snowmen.iter().position(|s| s.character.is_none() && held != Some(s.id)) {
+            if let Some(oldest) =
+                self.snowmen.iter().position(|s| s.character.is_none() && held != Some(s.id) && !s.is_giant())
+            {
                 self.snowmen.remove(oldest);
             }
         }
@@ -639,7 +672,7 @@ impl Simulation {
                 snowman.position.x = snowman.position.x.clamp(lowest, highest);
                 snowman.velocity.x *= -0.3;
             }
-            if impact > BREAKING_SPEED && !is_character {
+            if impact > BREAKING_SPEED && !is_character && !snowman.is_giant() {
                 broken.insert(snowman.id);
                 for (height, scale) in [(1.0, 1.0), (2.46, 0.74), (3.56, 0.54)] {
                     let center = pt(snowman.position.x, snowman.position.y + snowman.radius * height);
@@ -688,7 +721,7 @@ impl Simulation {
             (ball.support, ball.passing) = (None, Some(id));
             ball.velocity = pt(direction * random.value(120.0, 380.0), random.value(160.0, 330.0));
         }
-        for snowman in self.snowmen.iter_mut().filter(|s| s.support == Some(id)) {
+        for snowman in self.snowmen.iter_mut().filter(|s| s.support == Some(id) && !s.is_giant()) {
             (snowman.support, snowman.passing) = (None, Some(id));
             snowman.velocity = pt(direction * random.value(80.0, 260.0), random.value(200.0, 340.0));
             snowman.say(&snowman.line(Moment::Tossed, random));

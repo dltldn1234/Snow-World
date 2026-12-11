@@ -118,11 +118,15 @@ impl Model {
     }
 
     /// Saves a cutout as a new character and returns its id.
-    pub fn add(&mut self, cutout: RgbaImage) -> io::Result<String> {
+    /// A sharper copy, if there is one, is kept beside it for drawing the character big.
+    pub fn add(&mut self, cutout: RgbaImage, large: Option<&RgbaImage>) -> io::Result<String> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let id = format!("{:x}", now.as_nanos() + self.characters.len() as u128);
         fs::create_dir_all(self.folder.join("Characters"))?;
         cutout.save(self.file(&id)).map_err(io::Error::other)?;
+        if let Some(large) = large.filter(|l| l.width() > cutout.width()) {
+            large.save(self.large_file(&id)).map_err(io::Error::other)?;
+        }
         self.images.insert(id.clone(), Arc::new(cutout));
         self.characters.push(CustomCharacter { id: id.clone(), ..Default::default() });
         self.save_characters()?;
@@ -169,6 +173,11 @@ impl Model {
         self.folder.join("Characters").join(format!("{id}.png"))
     }
 
+    /// Characters added before sharper copies were kept have none; they are drawn from the everyday one.
+    pub fn large_file(&self, id: &str) -> PathBuf {
+        self.folder.join("Characters").join(format!("{id}-large.png"))
+    }
+
     fn save_characters(&mut self) -> io::Result<()> {
         self.revision += 1;
         write(&self.folder.join("Characters/characters.json"), &self.characters)
@@ -213,11 +222,12 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("snow-world-test-{}", std::process::id()));
         let mut model = Model::load(folder.clone());
         model.change_settings(|s| s.intensity = 0.3).unwrap();
-        let first = model.add(RgbaImage::from_pixel(40, 80, image::Rgba([9, 8, 7, 255]))).unwrap();
-        let second = model.add(RgbaImage::new(30, 30)).unwrap();
+        let first = model.add(RgbaImage::from_pixel(40, 80, image::Rgba([9, 8, 7, 255])), None).unwrap();
+        let second = model.add(RgbaImage::new(30, 30), Some(&RgbaImage::new(60, 60))).unwrap();
         model.change_character(&first, |c| c.height = 120.0).unwrap();
         let file = model.remove(&second).unwrap();
         assert!(file.ends_with(format!("{second}.png")) && file.exists());
+        assert!(model.large_file(&second).exists() && !model.large_file(&first).exists());
 
         let again = Model::load(folder.clone());
         assert_eq!(again.settings.intensity, 0.3);

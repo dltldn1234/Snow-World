@@ -3,17 +3,29 @@
 use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use std::path::Path;
 
-const MAX_PIXELS: u32 = 640;
+pub const MAX_PIXELS: u32 = 640;
+/// Kept as well for a character drawn big, as a giant.
+pub const LARGE_PIXELS: u32 = 1600;
 
-pub fn load(path: &Path) -> Option<RgbaImage> {
+pub fn load(path: &Path, max_pixels: u32) -> Option<RgbaImage> {
     let mut decoder = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let orientation = decoder.orientation().ok()?;
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(orientation);
-    if picture.width().max(picture.height()) > MAX_PIXELS {
-        picture = picture.resize(MAX_PIXELS, MAX_PIXELS, FilterType::CatmullRom);
+    if picture.width().max(picture.height()) > max_pixels {
+        picture = picture.resize(max_pixels, max_pixels, FilterType::CatmullRom);
     }
     Some(picture.into_rgba8())
+}
+
+/// A smaller copy, for everyday drawing.
+pub fn shrunk(picture: &RgbaImage, max_pixels: u32) -> RgbaImage {
+    let longest = picture.width().max(picture.height());
+    if longest <= max_pixels {
+        return picture.clone();
+    }
+    let size = |v: u32| ((v as u64 * max_pixels as u64 / longest as u64) as u32).max(1);
+    image::imageops::resize(picture, size(picture.width()), size(picture.height()), FilterType::CatmullRom)
 }
 
 pub fn cutout(mut picture: RgbaImage) -> Option<RgbaImage> {
