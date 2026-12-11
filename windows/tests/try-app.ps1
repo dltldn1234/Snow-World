@@ -21,6 +21,8 @@ public static class Desk {
 }
 '@
 [Desk]::SetProcessDPIAware() | Out-Null
+# Updates are tried at the end, from files; until then the app must not look for them.
+$env:SNOW_WORLD_UPDATE_DELAY = '100000'
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "Screen: $screen"
 
@@ -202,3 +204,34 @@ $quiet = Start-Process $App -PassThru
 Start-Sleep 3; Show-Load $quiet 'Snow turned off'
 if ($quiet.HasExited) { throw 'The app stopped with the snow turned off.' }
 $quiet.Kill()
+
+# An update: a newer release, offered from files, takes the place of the app and starts again.
+$feed = Join-Path $env:PUBLIC 'feed'
+$installed = Join-Path $feed 'installed\SnowWorld.exe'
+New-Item -ItemType Directory -Force (Split-Path $installed) | Out-Null
+Copy-Item $App $installed
+$offered = Join-Path $feed 'SnowWorld.exe'
+Copy-Item $App $offered
+$release = @{
+    tag_name = 'v99.0.0'
+    assets = @(@{
+        name = 'SnowWorld.exe'; browser_download_url = ([Uri]$offered).AbsoluteUri; size = (Get-Item $offered).Length
+        digest = 'sha256:' + (Get-FileHash $offered -Algorithm SHA256).Hash.ToLower()
+    })
+}
+$release | ConvertTo-Json -Depth 4 | Set-Content -Encoding ascii (Join-Path $feed 'latest.json')
+Remove-Item (Join-Path $env:APPDATA 'Snow World\update') -Recurse -Force -ErrorAction SilentlyContinue
+$env:SNOW_WORLD_UPDATE_FEED = ([Uri](Join-Path $feed 'latest.json')).AbsoluteUri
+$env:SNOW_WORLD_UPDATE_DELAY = '2'
+$first = Start-Process $installed -PassThru
+foreach ($try in 1..60) { if ($first.HasExited) { break }; Start-Sleep 1 }
+if (-not $first.HasExited) { throw 'The app did not hand over to the update.' }
+Start-Sleep 4
+$next = Get-Process SnowWorld -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed }
+Save-Picture '11-updated'
+Get-Content (Join-Path $env:APPDATA 'Snow World\log.txt')
+if (-not $next) { throw 'The updated app did not start.' }
+if (-not (Select-String -Quiet 'started by an update' (Join-Path $env:APPDATA 'Snow World\log.txt'))) { throw 'The new copy does not know it was updated.' }
+if (Test-Path (Join-Path (Split-Path $installed) 'SnowWorld-old.exe')) { throw 'The replaced copy was left behind.' }
+Write-Host 'Update: replaced, started again and cleaned up'
+$next | Stop-Process

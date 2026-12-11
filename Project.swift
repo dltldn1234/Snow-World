@@ -30,7 +30,7 @@ let project = Project(
             product: .unitTests,
             bundleId: "com.dltldn1234.snowworld.tests",
             deploymentTargets: .macOS("13.0"),
-            sources: ["Tests/SnowSimulationTests/**", "Sources/Simulation/**", "Sources/Characters/CharacterImage.swift", "Sources/Characters/CharacterStore.swift"]
+            sources: ["Tests/SnowSimulationTests/**", "Sources/Simulation/**", "Sources/Characters/CharacterImage.swift", "Sources/Characters/CharacterStore.swift", "Sources/App/ReleaseVersion.swift"]
         ),
     ]
 )
