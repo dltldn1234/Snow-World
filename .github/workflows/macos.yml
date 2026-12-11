@@ -27,7 +27,13 @@ jobs:
           tuist generate --no-open
           xcodebuild test -workspace SnowWorld.xcworkspace -scheme SnowSimulationTests -destination 'platform=macOS' \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= -quiet
+      # Signed with Developer ID and notarized once the API key is a secret, except for pull requests.
       - name: Build
+        env:
+          APPLE_API_KEY: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: .github/scripts/build-macos.sh out
       - name: Try the app
         run: |
