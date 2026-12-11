@@ -8,6 +8,8 @@ enum CharacterTone: String, Codable, CaseIterable {
 /// Moments a character comments on by itself, outside a conversation.
 enum CharacterMoment: CaseIterable {
     case arrival, lifted, landed, tossed, thought
+    /// Became a giant, was too heavy to lift, saw someone else become one, and shrank back.
+    case grown, heavy, amazed, shrunk
 }
 
 /// One line of a conversation, worded for whoever ends up saying it.
@@ -79,11 +81,19 @@ extension CharacterTone {
         case (.basic, .landed): return SnowmanChat.landed
         case (.basic, .tossed): return SnowmanChat.tossed
         case (.basic, .thought): return SnowmanChat.characterThoughts
+        case (.basic, .grown): return ["흐읍… 커졌다! ⛄️", "나 대왕 눈사람이야! 👑", "우와, 다 작아 보여! 👀", "쿵! 쿵! 대왕 등장! 🦶"]
+        case (.basic, .heavy): return ["끄응… 나 너무 무거워! 🏋️", "꿈쩍도 안 하지롱~ 😝", "대왕은 못 들어! 👑"]
+        case (.basic, .amazed): return ["대왕 눈사람이다! 😱", "우와아, 엄청 커! 🤩", "올려다보니 고개 아파… 👀", "나도 커지고 싶다! 🙌"]
+        case (.basic, .shrunk): return ["어? 다시 작아졌다! 🫢", "휴~ 원래대로! 😮‍💨", "재밌었다! 또 해 줘! 🙌"]
 
         case (.polite, .arrival): return ["안녕하세요! 저 왔어요 👋", "실례합니다~ 내려갈게요! 🪂", "잘 부탁드려요! 😊", "눈 구경하러 왔어요 ❄️"]
         case (.polite, .lifted): return ["어머, 어디로 가나요? 😳", "살살 부탁드려요~ 🥺", "우와, 저 날고 있어요! 🪽", "높은 곳은 조금 무서워요 😱"]
         case (.polite, .landed): return ["무사히 도착했어요! 😮‍💨", "여기 전망이 참 좋네요 🤩", "폭신해서 괜찮아요 ☁️"]
         case (.polite, .tossed): return ["어어, 떨어져요~! 😱", "흔들지 말아 주세요~ 😵‍💫", "지진인가요?! 🫨"]
+        case (.polite, .grown): return ["어머, 제가 커졌어요! 😳", "대왕이 되었답니다 👑", "높은 곳에서 인사드려요! 👋"]
+        case (.polite, .heavy): return ["죄송해요, 지금은 무거워요 🙏", "들기 힘드실 거예요 🏋️", "이대로 있을게요 😊"]
+        case (.polite, .amazed): return ["어머나, 엄청 크시네요! 😱", "우와, 대왕님이세요! 👑", "올려다보니 목이 아파요 👀"]
+        case (.polite, .shrunk): return ["원래대로 돌아왔어요! 😊", "즐거운 경험이었어요 ✨", "다시 작아졌네요 🫢"]
         case (.polite, .thought):
             return ["눈이 참 예쁘네요 ❄️", "산책하기 좋은 날이에요 🎶", "오늘도 수고 많으세요! 📣", "물 한 잔 드세요~ 💧", "잠깐 쉬었다 갈게요 😌", "따뜻한 차가 생각나요 🍵"]
 
@@ -91,6 +101,10 @@ extension CharacterTone {
         case (.cool, .lifted): return ["뭐야, 내려놔 😑", "나 무겁다? 🧊", "...나쁘지 않네 🪽", "어디 가는데? 🤨"]
         case (.cool, .landed): return ["착지 완벽했지? 😎", "이 정도쯤이야 🧊", "여기 괜찮네 👍", "하나도 안 아파 😑"]
         case (.cool, .tossed): return ["어, 잠깐만 😨", "야, 흔들지 마 😑", "이건 예상 못 했는데 🫨"]
+        case (.cool, .grown): return ["커졌다 😎", "이게 진짜 나지 👑", "다 작네 🧊"]
+        case (.cool, .heavy): return ["못 들걸? 😏", "무겁다고 했지 🧊", "꿈쩍도 안 해 😑"]
+        case (.cool, .amazed): return ["...좀 크네 😳", "뭐야, 저거 🤨", "나보다 크잖아 😑"]
+        case (.cool, .shrunk): return ["...끝났네 🧊", "뭐, 재밌었어 😎", "원래 크기가 편하지 😑"]
         case (.cool, .thought):
             return ["조용하니 좋네 🧊", "좀 걷지 뭐 👣", "안 추워, 진짜로 🥶", "일 적당히 해 💻", "별로 안 심심해 😑", "눈 좀 예쁘네 ❄️"]
 
@@ -98,6 +112,10 @@ extension CharacterTone {
         case (.shy, .lifted): return ["히익, 어디 가...? 😳", "무, 무서워... 🥺", "다들 쳐다보잖아... 🙈", "살살 들어 줘... 👉👈"]
         case (.shy, .landed): return ["휴... 살았다 😮‍💨", "아무도 못 봤겠지...? 🙈", "여기 있어도 돼? 🥺", "조금 재밌었어... ☺️"]
         case (.shy, .tossed): return ["꺄아, 떨어져...! 😱", "흐, 흔들려어... 😵‍💫", "누, 누가 좀 잡아 줘...! 🙀"]
+        case (.shy, .grown): return ["히익, 너무 커졌어...! 🙈", "다, 다들 쳐다봐... 👉👈", "커지니까 부끄러워... 😳"]
+        case (.shy, .heavy): return ["무, 무거워서 미안... 🥺", "지금은 못 들어... 👉👈", "그냥 여기 있을게... 🙈"]
+        case (.shy, .amazed): return ["으, 엄청 커... 😳", "무, 무서워... 🙀", "멋지다... 🥺"]
+        case (.shy, .shrunk): return ["휴... 작아졌다 😮‍💨", "아무도 못 봤지...? 🙈", "조금 재밌었어... ☺️"]
         case (.shy, .thought):
             return ["누가 말 걸어 주면 좋겠다... 🥺", "살금살금... 👣", "눈 예쁘다... ❄️", "나 여기 있는데... 👉👈", "작게 응원할게... 📣", "혼자 흥얼흥얼... 🎵"]
         }

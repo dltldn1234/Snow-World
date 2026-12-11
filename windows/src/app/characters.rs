@@ -211,7 +211,13 @@ fn remove() {
     });
     let Some((row, file)) = removed else { return };
     match file {
-        Ok(file) => recycle(&file),
+        Ok(file) => {
+            recycle(&file);
+            let large = file.with_file_name(format!("{}-large.png", file.file_stem().unwrap_or_default().to_string_lossy()));
+            if large.exists() {
+                recycle(&large);
+            }
+        }
         Err(error) => super::log(&format!("character not removed: {error}")),
     }
     fill(row);
@@ -273,8 +279,13 @@ fn import(files: Vec<PathBuf>) {
         std::thread::spawn(move || {
             let mut failed = vec![];
             for file in files {
-                let picture = std::panic::catch_unwind(|| cutout::load(&file).and_then(cutout::cutout)).ok().flatten();
-                let is_added = picture.is_some_and(|p| model.lock().is_ok_and(|mut m| m.add(p).is_ok()));
+                let sharp = std::panic::catch_unwind(|| cutout::load(&file, cutout::LARGE_PIXELS).and_then(cutout::cutout))
+                    .ok()
+                    .flatten();
+                let is_added = sharp.is_some_and(|sharp| {
+                    let picture = cutout::shrunk(&sharp, cutout::MAX_PIXELS);
+                    model.lock().is_ok_and(|mut m| m.add(picture, Some(&sharp)).is_ok())
+                });
                 if !is_added {
                     failed.push(file.file_name().unwrap_or_default().to_string_lossy().into_owned());
                 }

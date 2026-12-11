@@ -142,6 +142,8 @@ final class SnowSimulation {
     private(set) var windows: [CGRect] = []
     private(set) var away: Set<String> = []
     var heldSnowman: Int?
+    /// Time left shaking the screen, after a snowman became a giant.
+    var quake: CGFloat = 0
     var grabOffset: CGVector = .zero
     var wasPressed = false
     var nextBodyID = 0
@@ -175,6 +177,7 @@ final class SnowSimulation {
             || balls.contains { $0.velocity.dx != 0 || ($0.support == nil && $0.restsOn == nil) }
             || snowmen.contains { $0.support == nil }
             || gifts.contains { $0.support == nil || $0.opening != nil }
+            || isResizingGiant
     }
 
     func step(_ elapsed: TimeInterval, surfaces: [SnowSurface]) {

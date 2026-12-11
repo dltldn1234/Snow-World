@@ -37,7 +37,12 @@ impl Simulation {
             };
             let held = self.held_snowman;
             let snowman = &mut self.snowmen[index];
-            snowman.radius = character.width / 2.0;
+            if let Some(base) = snowman.base {
+                snowman.radius *= character.width / 2.0 / base;
+                snowman.base = Some(character.width / 2.0);
+            } else {
+                snowman.radius = character.width / 2.0;
+            }
             snowman.character = Some(character);
             snowman.stun = (snowman.stun - dt).max(0.0);
             if held == Some(snowman.id) || !snowman.support.is_some_and(|id| self.away.contains(&id)) {

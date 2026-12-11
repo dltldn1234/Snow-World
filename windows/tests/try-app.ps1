@@ -21,8 +21,6 @@ public static class Desk {
 }
 '@
 [Desk]::SetProcessDPIAware() | Out-Null
-# As large as a laptop screen like the LG gram, if the virtual display allows it.
-try { Set-DisplayResolution -Width 2560 -Height 1600 -Force -ErrorAction Stop; Start-Sleep 3 } catch { Write-Host "Resolution unchanged: $_" }
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "Screen: $screen"
 
@@ -109,6 +107,9 @@ $graphics.DrawImage($face, 150, 80, 200, 250)
 $file = Join-Path $env:PUBLIC 'photo.png'
 $photo.Save($file)
 Press $characters 15
+# Typing before the dialog is up would go nowhere.
+foreach ($try in 1..40) { if ([Desk]::FindWindow('#32770', [NullString]::Value) -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 250 }
+Start-Sleep -Milliseconds 500
 [System.Windows.Forms.SendKeys]::SendWait("$file{ENTER}")
 $list = Join-Path $folder 'characters.json'
 foreach ($try in 1..40) { if ((Get-Content -Raw $list | ConvertFrom-Json).Count -eq 2) { break }; Start-Sleep -Milliseconds 500 }
@@ -175,6 +176,18 @@ Start-Sleep 1
 [Desk]::ShowWindow($notepad, 6) | Out-Null
 Start-Sleep -Milliseconds 150; Save-Picture '8-window-gone'
 Start-Sleep 3; Save-Picture '9-landed'
+
+# Seven quick clicks on a snowman on the taskbar make it a giant for a while.
+[Desk]::SetCursorPos([int]($screen.Width * 0.32), $floor - 40) | Out-Null
+Start-Sleep -Milliseconds 400
+foreach ($tap in 1..7) {
+    [Desk]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    [Desk]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 110
+}
+[Desk]::SetCursorPos(5, 5) | Out-Null
+Start-Sleep -Milliseconds 250; Save-Picture '10a-giant-quake'
+Start-Sleep 2; Save-Picture '10b-giant'
+Show-Load $process 'With a giant'
 
 $process.Refresh()
 Get-Content (Join-Path $env:APPDATA 'Snow World\log.txt')

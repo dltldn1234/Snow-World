@@ -35,8 +35,8 @@ struct DesktopSnowOverlayView: View {
                 simulation: simulation, settings: settings, surfaces: surfaces,
                 isInView: isInView, rollsSnow: settings.desktopInteractionModeEnabled,
                 characters: showsEvents ? characters.visible : [],
-                characterImage: { [characters] id in
-                    guard let image = characters.images[id] else { return nil }
+                characterImage: { [characters] id, isLarge in
+                    guard let image = characters.image(id, isLarge: isLarge) else { return nil }
                     return (image, characters.characters.first { $0.id == id }?.isFlipped ?? false)
                 }
             )

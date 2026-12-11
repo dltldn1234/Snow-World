@@ -33,7 +33,12 @@ extension SnowSimulation {
             }
             if snowmen[index].character != character {
                 snowmen[index].character = character
-                snowmen[index].radius = character.size.width / 2
+                if let base = snowmen[index].base {
+                    snowmen[index].radius *= character.size.width / 2 / base
+                    snowmen[index].base = character.size.width / 2
+                } else {
+                    snowmen[index].radius = character.size.width / 2
+                }
             }
             snowmen[index].stun = max(0, snowmen[index].stun - dt)
             guard let support = snowmen[index].support, away.contains(support), snowmen[index].id != heldSnowman else {

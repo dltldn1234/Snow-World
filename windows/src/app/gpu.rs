@@ -310,6 +310,12 @@ impl Painter<'_> {
         self.apply(self.now);
     }
 
+    /// Moves everything drawn after it sideways, in points.
+    pub fn shift(&mut self, dx: f64) {
+        self.base.0[4] += dx * self.base.0[0];
+        self.reset();
+    }
+
     pub fn reset(&mut self) {
         self.enter(Mat::IDENTITY);
     }

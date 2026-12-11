@@ -4,6 +4,7 @@ mod bodies;
 mod characters;
 pub mod chat;
 mod gifts;
+pub mod giant;
 pub mod lines;
 mod slabs;
 #[cfg(test)]
@@ -213,6 +214,8 @@ pub struct Simulation {
     pub away: BTreeSet<SurfaceId>,
     pub held_ball: Option<u32>,
     pub held_snowman: Option<u32>,
+    /// Time left shaking the screen, after a snowman became a giant.
+    pub quake: f64,
     grab_offset: Point,
     was_pressed: bool,
     next_id: u32,
@@ -248,6 +251,7 @@ impl Simulation {
             away: BTreeSet::new(),
             held_ball: None,
             held_snowman: None,
+            quake: 0.0,
             grab_offset: Point::default(),
             was_pressed: false,
             next_id: 0,
@@ -281,6 +285,7 @@ impl Simulation {
             || self.balls.iter().any(|b| b.velocity.x != 0.0 || (b.support.is_none() && b.rests_on.is_none()))
             || self.snowmen.iter().any(|s| s.support.is_none())
             || self.gifts.iter().any(|g| g.support.is_none() || g.opening.is_some())
+            || self.is_resizing_giant()
     }
 
     pub fn step(&mut self, elapsed: f64, surfaces: &[Surface]) {

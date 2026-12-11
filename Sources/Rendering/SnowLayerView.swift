@@ -30,7 +30,7 @@ final class SnowLayerView: NSView {
     private var giftLayers: [Int: GiftLayer] = [:]
     private var characterLayers: [Int: CharacterLayer] = [:]
     /// The picture of a character, and whether it faces left.
-    var characterImage: (String) -> (image: CGImage, isFlipped: Bool)? = { _ in nil }
+    var characterImage: (String, Bool) -> (image: CGImage, isFlipped: Bool)? = { _, _ in nil }
     private let bubbleContainer = CALayer()
     private var flakeLayers: [CALayer] = []
     private var pileLayers: [String: PileLayer] = [:]
@@ -146,6 +146,10 @@ final class SnowLayerView: NSView {
         renderSnowmen()
         renderGifts()
         renderParticles()
+        // The screen shakes for a moment as a giant stands up.
+        let quake = simulation.quake / SnowSimulation.quakeDuration
+        let shake = quake > 0 ? sin(simulation.quake * 70) * 7 * quake : 0
+        if layer?.sublayerTransform.m41 != shake { layer?.sublayerTransform = CATransform3DMakeTranslation(shake, 0, 0) }
         CATransaction.commit()
     }
 
@@ -258,7 +262,7 @@ final class SnowLayerView: NSView {
             return new
         }()
         let isHeld = snowman.id == simulation.heldSnowman
-        let look = characterImage(character.id)
+        let look = characterImage(character.id, snowman.scale > 1.5)
         layer.update(
             snowman, image: look?.image, isFlipped: look?.isFlipped ?? false,
             isAway: !isHeld && snowman.support.map(simulation.away.contains) == true,
@@ -456,7 +460,7 @@ struct SnowLayer: NSViewRepresentable {
     var isInView: (() -> Bool)?
     var rollsSnow = false
     var characters: [SnowCharacter] = []
-    var characterImage: (String) -> (image: CGImage, isFlipped: Bool)? = { _ in nil }
+    var characterImage: (String, Bool) -> (image: CGImage, isFlipped: Bool)? = { _, _ in nil }
 
     func makeNSView(context: Context) -> SnowLayerView { SnowLayerView(simulation: simulation) }
 
