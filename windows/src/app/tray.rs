@@ -13,7 +13,8 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Shell::{
-                Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+                Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+                NOTIFYICONDATAW,
             },
             WindowsAndMessaging::*,
         },
@@ -74,6 +75,22 @@ fn icon(window: HWND) -> NOTIFYICONDATAW {
 fn add_icon(window: HWND) {
     unsafe {
         let _ = Shell_NotifyIconW(NIM_ADD, &icon(window));
+    }
+}
+
+/// A short message from the icon, which Windows also keeps in its notifications.
+pub fn notify(window: HWND, title: &str, text: &str) {
+    let mut data = icon(window);
+    data.uFlags |= NIF_INFO;
+    data.dwInfoFlags = NIIF_INFO;
+    for (to, from) in data.szInfoTitle.iter_mut().take(63).zip(title.encode_utf16()) {
+        *to = from;
+    }
+    for (to, from) in data.szInfo.iter_mut().take(255).zip(text.encode_utf16()) {
+        *to = from;
+    }
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 }
 
