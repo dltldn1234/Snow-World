@@ -176,6 +176,18 @@ Start-Sleep 1
 Start-Sleep -Milliseconds 150; Save-Picture '8-window-gone'
 Start-Sleep 3; Save-Picture '9-landed'
 
+# Seven quick clicks on a snowman on the taskbar make it a giant for a while.
+[Desk]::SetCursorPos([int]($screen.Width * 0.32), $floor - 40) | Out-Null
+Start-Sleep -Milliseconds 400
+foreach ($tap in 1..7) {
+    [Desk]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    [Desk]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 110
+}
+[Desk]::SetCursorPos(5, 5) | Out-Null
+Start-Sleep -Milliseconds 250; Save-Picture '10a-giant-quake'
+Start-Sleep 2; Save-Picture '10b-giant'
+Show-Load $process 'With a giant'
+
 $process.Refresh()
 Get-Content (Join-Path $env:APPDATA 'Snow World\log.txt')
 if ($process.HasExited) { throw "The app stopped with code $($process.ExitCode)." }
