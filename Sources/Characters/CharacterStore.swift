@@ -51,6 +51,8 @@ final class CharacterStore: ObservableObject {
     @Published private(set) var isImporting = false
     @Published private(set) var problem: String?
     private(set) var images: [String: CGImage] = [:]
+    /// The sharper picture of the one character drawn big, loaded only while it is.
+    private var large: (id: String, image: CGImage?)?
 
     private let folder: URL
     private var index: URL { folder.appendingPathComponent("characters.json") }
@@ -81,8 +83,9 @@ final class CharacterStore: ObservableObject {
         defer { isImporting = false }
         var failed: [String] = []
         for url in urls where url.isFileURL {
-            let cutout = await Task.detached(priority: .userInitiated) {
-                CharacterImage.load(url).flatMap(CharacterImage.cutout)
+            let (cutout, sharp) = await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
+                let sharp = CharacterImage.load(url, maxPixels: CharacterImage.largePixels).flatMap(CharacterImage.cutout)
+                return (sharp.flatMap { CharacterImage.shrunk($0, to: CharacterImage.maxPixels) }, sharp)
             }.value
             let character = CustomCharacter(id: UUID().uuidString)
             guard let cutout, let png = NSBitmapImageRep(cgImage: cutout).representation(using: .png, properties: [:]) else {
@@ -92,6 +95,10 @@ final class CharacterStore: ObservableObject {
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try png.write(to: file(character.id), options: .atomic)
+                if let sharp, sharp.width > cutout.width,
+                   let large = NSBitmapImageRep(cgImage: sharp).representation(using: .png, properties: [:]) {
+                    try large.write(to: largeFile(character.id), options: .atomic)
+                }
             } catch {
                 failed.append(url.lastPathComponent)
                 continue
@@ -115,9 +122,21 @@ final class CharacterStore: ObservableObject {
         images[character.id] = nil
         save()
         try? FileManager.default.trashItem(at: file(character.id), resultingItemURL: nil)
+        try? FileManager.default.trashItem(at: largeFile(character.id), resultingItemURL: nil)
+    }
+
+    /// The picture to draw. Characters added before sharper copies were kept just use the everyday one.
+    func image(_ id: String, isLarge: Bool) -> CGImage? {
+        guard isLarge else {
+            if large?.id == id { large = nil }
+            return images[id]
+        }
+        if large?.id != id { large = (id, CharacterImage.load(largeFile(id), maxPixels: CharacterImage.largePixels)) }
+        return large?.image ?? images[id]
     }
 
     private func file(_ id: String) -> URL { folder.appendingPathComponent("\(id).png") }
+    private func largeFile(_ id: String) -> URL { folder.appendingPathComponent("\(id)-large.png") }
 
     private func save() {
         do {

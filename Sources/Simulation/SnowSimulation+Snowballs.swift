@@ -85,10 +85,16 @@ extension SnowSimulation {
             return
         }
         if let index = snowman(at: point) {
+            if tap(index) { return }
+            if snowmen[index].isGiant {
+                // Far too heavy to lift.
+                snowmen[index].say(snowmen[index].line(for: .heavy, random: &random))
+                return
+            }
             heldSnowman = snowmen[index].id
             grabOffset = CGVector(dx: snowmen[index].position.x - point.x, dy: snowmen[index].position.y - point.y)
             snowmen[index].support = nil
-            snowmen[index].say(snowmen[index].line(for: .lifted, random: &random))
+            if snowmen[index].taps <= 1 { snowmen[index].say(snowmen[index].line(for: .lifted, random: &random)) }
             return
         }
         if let index = ball(at: point) {
@@ -134,6 +140,7 @@ extension SnowSimulation {
         bringStacksToLife()
         updateGifts(dt)
         updateCharacters(dt)
+        updateGiants(dt)
         updateSnowmen(dt)
         // Only those in plain sight and standing still chat, so nobody seems to talk to thin air.
         let busy = snowmen.filter { $0.id == heldSnowman || $0.support == nil || isHidden($0.support, at: CGPoint(x: $0.position.x, y: $0.position.y + $0.height * 0.85)) }
@@ -387,7 +394,7 @@ extension SnowSimulation {
     /// Adds a snowman in a burst of snow. The oldest makes room if there are too many.
     func welcome(_ snowman: Snowman) {
         if snowmen.filter({ $0.character == nil }).count >= Self.maxSnowmen,
-           let oldest = snowmen.firstIndex(where: { $0.character == nil && $0.id != heldSnowman }) { snowmen.remove(at: oldest) }
+           let oldest = snowmen.firstIndex(where: { $0.character == nil && $0.id != heldSnowman && !$0.isGiant }) { snowmen.remove(at: oldest) }
         snowmen.append(snowman)
         chat.snowmanArrived(snowman.id)
         for step in 0..<26 {
@@ -439,7 +446,7 @@ extension SnowSimulation {
                 snowman.velocity.dx *= -0.3
             }
             snowmen[index] = snowman
-            if impact > Self.breakingSpeed, snowman.character == nil {
+            if impact > Self.breakingSpeed, snowman.character == nil, !snowman.isGiant {
                 broken.insert(snowman.id)
                 for (height, scale) in [(1.0, 1.0), (2.46, 0.74), (3.56, 0.54)] as [(CGFloat, CGFloat)] {
                     let center = CGPoint(x: snowman.position.x, y: snowman.position.y + snowman.radius * height)
@@ -488,7 +495,7 @@ extension SnowSimulation {
             balls[index].passing = id
             balls[index].velocity = CGVector(dx: direction * value(120, 380), dy: value(160, 330))
         }
-        for index in snowmen.indices where snowmen[index].support == id {
+        for index in snowmen.indices where snowmen[index].support == id && !snowmen[index].isGiant {
             snowmen[index].support = nil
             snowmen[index].passing = id
             snowmen[index].velocity = CGVector(dx: direction * value(80, 260), dy: value(200, 340))

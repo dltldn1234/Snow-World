@@ -57,8 +57,18 @@ struct Snowman {
     var stun: CGFloat = 0
     static let stunDuration: CGFloat = 1.1
     var awayTime: CGFloat = 0
+    /// Its own radius while it is a giant or shrinks back; `radius` is then the size it has grown to.
+    var base: CGFloat?
+    /// Time left as a giant.
+    var giantTime: CGFloat = 0
+    /// Quick clicks in a row, and its age at the last one.
+    var taps = 0
+    var lastTap: CGFloat = -1
 
-    var height: CGFloat { character?.size.height ?? radius * 4.1 }
+    var isGiant: Bool { base != nil }
+    /// How much bigger than its own size it is now.
+    var scale: CGFloat { base.map { radius / $0 } ?? 1 }
+    var height: CGFloat { character.map { $0.size.height * scale } ?? radius * 4.1 }
 
     func contains(_ point: CGPoint) -> Bool {
         abs(point.x - position.x) <= radius && point.y >= position.y - 2 && point.y <= position.y + height

@@ -284,6 +284,58 @@ final class SnowSimulationTests: XCTestCase {
         XCTAssertLessThan(simulation.snowmen[1].facing, 0)
     }
 
+    private func click(_ simulation: SnowSimulation, at point: CGPoint, times: Int, gap: Double) {
+        for _ in 0..<times {
+            simulation.pointer = SnowPointer(position: point, isPressed: true)
+            run(simulation, seconds: gap / 2, surfaces: dockAndGround)
+            simulation.pointer = SnowPointer(position: point, isPressed: false)
+            run(simulation, seconds: gap / 2, surfaces: dockAndGround)
+        }
+        simulation.pointer = nil
+    }
+
+    private func snowmanToClick(_ simulation: SnowSimulation, _ id: Int) throws -> CGPoint {
+        let snowman = try XCTUnwrap(simulation.snowmen.first { $0.id == id })
+        return CGPoint(x: snowman.position.x, y: snowman.position.y + 30)
+    }
+
+    func testSevenQuickClicksMakeAGiantForAWhile() throws {
+        let simulation = simulationWithBalls([])
+        simulation.snowmen = [
+            Snowman(id: 1, position: CGPoint(x: 250, y: 60), radius: 24, support: "dock"),
+            Snowman(id: 2, position: CGPoint(x: 550, y: 60), radius: 24, support: "dock"),
+        ]
+        run(simulation, seconds: 0.5, surfaces: dockAndGround)
+        click(simulation, at: try snowmanToClick(simulation, 1), times: SnowSimulation.giantTaps, gap: 0.2)
+        XCTAssertEqual(simulation.snowmen.filter(\.isGiant).map(\.id), [1])
+        XCTAssertGreaterThan(simulation.quake, 0)
+        run(simulation, seconds: 3, surfaces: dockAndGround)
+        let giant = try XCTUnwrap(simulation.snowmen.first { $0.id == 1 })
+        XCTAssertGreaterThan(giant.height, size.height / 3 * 0.9)
+        XCTAssertEqual(giant.support, "dock")
+
+        // Too heavy to lift, and the only giant.
+        click(simulation, at: try snowmanToClick(simulation, 1), times: 1, gap: 0.2)
+        XCTAssertEqual(simulation.snowmen.first { $0.id == 1 }?.support, "dock")
+        XCTAssertNotNil(simulation.snowmen.first { $0.id == 1 }?.speech)
+        click(simulation, at: try snowmanToClick(simulation, 2), times: SnowSimulation.giantTaps, gap: 0.2)
+        XCTAssertEqual(simulation.snowmen.filter(\.isGiant).map(\.id), [1])
+
+        run(simulation, seconds: 32, surfaces: dockAndGround)
+        let back = try XCTUnwrap(simulation.snowmen.first { $0.id == 1 })
+        XCTAssertFalse(back.isGiant)
+        XCTAssertEqual(back.radius, 24)
+        XCTAssertEqual(back.support, "dock")
+    }
+
+    func testSlowClicksMakeNoGiant() throws {
+        let simulation = simulationWithBalls([])
+        simulation.snowmen = [Snowman(id: 1, position: CGPoint(x: 250, y: 60), radius: 24, support: "dock")]
+        run(simulation, seconds: 0.5, surfaces: dockAndGround)
+        click(simulation, at: try snowmanToClick(simulation, 1), times: SnowSimulation.giantTaps, gap: 0.8)
+        XCTAssertFalse(simulation.snowmen.contains(where: \.isGiant))
+    }
+
     func testNewSnowmanIsGreetedAndBothCheer() {
         let simulation = simulationWithBalls([])
         simulation.snowmen = [

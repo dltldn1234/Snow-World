@@ -33,7 +33,8 @@ final class CharacterLayer {
     }
 
     func update(_ snowman: Snowman, image: CGImage?, isFlipped: Bool, isAway: Bool, behind covers: [CGRect], windows: [CGRect], in size: CGSize) {
-        guard let body = snowman.character?.size else { return }
+        guard let own = snowman.character?.size else { return }
+        let body = CGSize(width: own.width * snowman.scale, height: own.height * snowman.scale)
         clip.layer.isHidden = isAway
         let reach = max(body.width, body.height) * 0.9 + 20
         clip.update(

@@ -7,14 +7,32 @@ import Vision
 /// Turns a picture into a cutout: no background, no empty margin. Everything happens on this Mac.
 enum CharacterImage {
     static let maxPixels = 640
+    /// Kept as well for a character drawn big, as a giant.
+    static let largePixels = 1600
 
-    static func load(_ url: URL) -> CGImage? {
+    static func load(_ url: URL, maxPixels: Int = maxPixels) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ] as CFDictionary)
+    }
+
+    /// A smaller copy, for everyday drawing.
+    static func shrunk(_ image: CGImage, to maxPixels: Int) -> CGImage? {
+        let scale = CGFloat(maxPixels) / CGFloat(max(image.width, image.height))
+        guard scale < 1 else { return image }
+        let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 
     static func cutout(from image: CGImage) -> CGImage? {
