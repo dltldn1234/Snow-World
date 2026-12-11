@@ -5,7 +5,7 @@ use super::{voice::Moment, Simulation, Snowman};
 use crate::geometry::pt;
 
 pub const GIANT_TAPS: u32 = 7;
-pub const GIANT_DURATION: f64 = 30.0;
+pub const GIANT_DURATION: f64 = 10.0;
 pub const QUAKE: f64 = 0.6;
 const TAP_GAP: f64 = 0.5;
 
