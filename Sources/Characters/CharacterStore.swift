@@ -44,6 +44,75 @@ extension CustomCharacter {
     }
 }
 
+extension UTType {
+    static let snowCharacter = UTType(exportedAs: "com.dltldn1234.snowworld.character", conformingTo: .data)
+}
+
+/// A character as one file, to give to a friend: its picture, name, tone and lines.
+/// JSON with the picture as Base64 PNG, so that the Windows version can read it too.
+struct SharedCharacter: Codable, Equatable {
+    static let fileExtension = "snowcharacter"
+    static let kind = "snow-world-character"
+    /// Far more than a character needs; a bigger file is not one of ours.
+    static let maxBytes = 20_000_000
+
+    var kind = SharedCharacter.kind
+    var version = 1
+    var name = ""
+    var tone = CharacterTone.basic
+    var lines: [String] = []
+    var height = 96.0
+    var isFlipped = false
+    var image: Data
+
+    init(_ character: CustomCharacter, image: Data) {
+        name = character.name
+        tone = character.tone
+        lines = character.lines
+        height = character.height
+        isFlipped = character.isFlipped
+        self.image = image
+    }
+
+    /// Only the kind and the picture are needed; anything else missing or unknown falls back to its default.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        guard try saved.decode(String.self, forKey: .kind) == Self.kind else {
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: saved, debugDescription: "Not a Snow World character")
+        }
+        image = try saved.decode(Data.self, forKey: .image)
+        version = (try? saved.decode(Int.self, forKey: .version)) ?? version
+        name = (try? saved.decode(String.self, forKey: .name)) ?? name
+        tone = (try? saved.decode(CharacterTone.self, forKey: .tone)) ?? tone
+        lines = (try? saved.decode([String].self, forKey: .lines)) ?? lines
+        height = (try? saved.decode(Double.self, forKey: .height)) ?? height
+        isFlipped = (try? saved.decode(Bool.self, forKey: .isFlipped)) ?? isFlipped
+    }
+
+    static func read(_ url: URL) -> SharedCharacter? {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maxBytes,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(SharedCharacter.self, from: data)
+    }
+
+    func data() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    /// What it becomes on this Mac, tidied as if typed here.
+    func character(id: String) -> CustomCharacter {
+        var character = CustomCharacter(id: id)
+        character.name = CustomCharacter.clean(name: name)
+        character.tone = tone
+        character.lines = CustomCharacter.lines(from: lines.joined(separator: "\n"))
+        if height.isFinite { character.height = min(max(height, CustomCharacter.heights.lowerBound), CustomCharacter.heights.upperBound) }
+        character.isFlipped = isFlipped
+        return character
+    }
+}
+
 /// Characters made from the user's own pictures. They are kept in Application Support and never leave this Mac.
 @MainActor
 final class CharacterStore: ObservableObject {
@@ -77,17 +146,31 @@ final class CharacterStore: ObservableObject {
         }
     }
 
+    /// Pictures become new characters; `.snowcharacter` files come back with their name, tone and lines.
     func add(_ urls: [URL]) async {
         isImporting = true
         problem = nil
         defer { isImporting = false }
         var failed: [String] = []
         for url in urls where url.isFileURL {
+            let id = UUID().uuidString
+            var character = CustomCharacter(id: id)
+            let picture: @Sendable () -> CGImage?
+            if url.pathExtension.lowercased() == SharedCharacter.fileExtension {
+                guard let shared = SharedCharacter.read(url) else {
+                    failed.append(url.lastPathComponent)
+                    continue
+                }
+                character = shared.character(id: id)
+                let png = shared.image
+                picture = { CharacterImage.load(png, maxPixels: CharacterImage.largePixels) }
+            } else {
+                picture = { CharacterImage.load(url, maxPixels: CharacterImage.largePixels) }
+            }
             let (cutout, sharp) = await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
-                let sharp = CharacterImage.load(url, maxPixels: CharacterImage.largePixels).flatMap(CharacterImage.cutout)
+                let sharp = picture().flatMap(CharacterImage.cutout)
                 return (sharp.flatMap { CharacterImage.shrunk($0, to: CharacterImage.maxPixels) }, sharp)
             }.value
-            let character = CustomCharacter(id: UUID().uuidString)
             guard let cutout, let png = NSBitmapImageRep(cgImage: cutout).representation(using: .png, properties: [:]) else {
                 failed.append(url.lastPathComponent)
                 continue
@@ -107,7 +190,23 @@ final class CharacterStore: ObservableObject {
             characters.append(character)
             save()
         }
-        if !failed.isEmpty { problem = "불러오지 못한 이미지: \(failed.joined(separator: ", "))" }
+        if !failed.isEmpty { problem = "불러오지 못한 파일: \(failed.joined(separator: ", "))" }
+    }
+
+    /// One file holding the character, with its sharpest picture.
+    func shared(_ character: CustomCharacter) -> SharedCharacter? {
+        guard let image = (try? Data(contentsOf: largeFile(character.id))) ?? (try? Data(contentsOf: file(character.id))) else { return nil }
+        return SharedCharacter(character, image: image)
+    }
+
+    func export(_ character: CustomCharacter, to url: URL) {
+        problem = nil
+        do {
+            guard let shared = shared(character) else { throw CocoaError(.fileReadNoSuchFile) }
+            try shared.data().write(to: url, options: .atomic)
+        } catch {
+            problem = "캐릭터를 내보내지 못했어요: \(error.localizedDescription)"
+        }
     }
 
     func update(_ character: CustomCharacter) {

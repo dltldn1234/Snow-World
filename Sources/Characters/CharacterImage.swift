@@ -11,8 +11,16 @@ enum CharacterImage {
     static let largePixels = 1600
 
     static func load(_ url: URL, maxPixels: Int = maxPixels) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { load($0, maxPixels: maxPixels) }
+    }
+
+    /// A picture carried inside another file, such as a shared character.
+    static func load(_ data: Data, maxPixels: Int = maxPixels) -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { load($0, maxPixels: maxPixels) }
+    }
+
+    private static func load(_ source: CGImageSource, maxPixels: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,

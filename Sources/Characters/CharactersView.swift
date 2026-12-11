@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Where the user adds pictures and decides how their characters look.
 struct CharactersView: View {
@@ -17,7 +18,8 @@ struct CharactersView: View {
                     .foregroundStyle(store.problem == nil ? Color.secondary : Color.red)
                     .lineLimit(2)
                 Spacer()
-                Button("이미지 추가…") { isChoosing = true }
+                Button("이미지나 캐릭터 추가…") { isChoosing = true }
+                    .help("사진이나 그림, 또는 친구에게 받은 .\(SharedCharacter.fileExtension) 파일")
                     .keyboardShortcut("o")
                     .disabled(store.isImporting)
             }
@@ -27,7 +29,7 @@ struct CharactersView: View {
         .overlay {
             if isTargeted { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 3).padding(4) }
         }
-        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.image, .snowCharacter], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { add(urls) }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -115,10 +117,15 @@ private struct CharacterRow: View {
                 .accessibilityValue(showsLines ? "펼침" : "접힘")
                 if showsLines { lines }
             }
-            Button(role: .destructive) { store.remove(character) } label: { Image(systemName: "trash") }
-                .buttonStyle(.borderless)
-                .help("삭제")
-                .accessibilityLabel("캐릭터 삭제")
+            VStack(spacing: 10) {
+                Button { finishTyping(then: export) } label: { Image(systemName: "square.and.arrow.up") }
+                    .help("파일로 내보내기: 친구가 Snow World에서 열면 이름, 말투, 대사까지 그대로 와요.")
+                    .accessibilityLabel("캐릭터 내보내기")
+                Button(role: .destructive) { store.remove(character) } label: { Image(systemName: "trash") }
+                    .help("삭제")
+                    .accessibilityLabel("캐릭터 삭제")
+            }
+            .buttonStyle(.borderless)
         }
         .padding(.vertical, 6)
         // Not on the editor, which may be folded away by the same click that finishes the text.
@@ -133,6 +140,17 @@ private struct CharacterRow: View {
             for case let editor as NSTextView in NSApp.windows.map(\.firstResponder) where editor.hasMarkedText() { editor.unmarkText() }
             next()
         }
+    }
+
+    private func export() {
+        // The latest from the store, with lines typed a moment ago.
+        guard let latest = store.characters.first(where: { $0.id == character.id }) else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.snowCharacter]
+        panel.nameFieldStringValue = "\(latest.name.isEmpty ? "내 캐릭터" : latest.name).\(SharedCharacter.fileExtension)"
+        panel.message = "이미지와 이름, 말투, 대사를 파일 하나에 담아요."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.export(latest, to: url)
     }
 
     private var lines: some View {
