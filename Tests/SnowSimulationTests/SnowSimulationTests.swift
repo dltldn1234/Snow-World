@@ -228,7 +228,7 @@ final class SnowSimulationTests: XCTestCase {
     func testFullyGrownBallStillClearsSnow() throws {
         let simulation = makeSimulation()
         run(simulation, seconds: 120, surfaces: dockAndGround)
-        simulation.balls = [Snowball(id: 99, position: CGPoint(x: 200, y: 106), radius: Snowball.maxRadius, support: "dock")]
+        simulation.balls = [Snowball(id: 99, position: CGPoint(x: 200, y: 106), radius: simulation.biggestBall, support: "dock")]
         press(simulation, from: CGPoint(x: 200, y: 100), toX: 600)
         let pile = try XCTUnwrap(simulation.piles["dock"])
         let track = pile.depths.indices.filter { (300...500).contains(pile.x(ofCell: $0)) }.map { pile.depths[$0] }
@@ -248,6 +248,40 @@ final class SnowSimulationTests: XCTestCase {
         XCTAssertEqual(simulation.snowmen.count, 1)
         XCTAssertTrue(simulation.balls.isEmpty)
         XCTAssertNotNil(simulation.snowmen.first?.speech)
+    }
+
+    func testABallKeepsGrowingPastWhereItUsedToStop() throws {
+        let simulation = makeSimulation()
+        run(simulation, seconds: 120, surfaces: dockAndGround)
+        simulation.isSnowing = false
+        simulation.balls = [Snowball(id: 99, position: CGPoint(x: 150, y: 106), radius: 46, support: "dock")]
+        for _ in 0..<3 {
+            press(simulation, from: CGPoint(x: 150, y: 100), toX: 650, frames: 90)
+            press(simulation, from: CGPoint(x: 650, y: 100), toX: 150, frames: 90)
+        }
+        let ball = try XCTUnwrap(simulation.balls.first)
+        XCTAssertGreaterThan(ball.radius, 50)
+        XCTAssertLessThanOrEqual(ball.radius, simulation.biggestBall)
+    }
+
+    func testASnowmanIsAsBigAsTheBallsItWasMadeOf() throws {
+        var sizes: [CGFloat] = []
+        for radii in [[10.0, 8, 6], [30, 22, 16], [70, 55, 40]] as [[CGFloat]] {
+            let bottom = 60 + radii[0]
+            let simulation = simulationWithBalls([
+                Snowball(id: 101, position: CGPoint(x: 400, y: bottom), radius: radii[0], support: "dock"),
+                Snowball(id: 102, position: CGPoint(x: 400, y: bottom + radii[0] + radii[1] + 4), radius: radii[1]),
+            ])
+            run(simulation, seconds: 1, surfaces: dockAndGround)
+            let middle = try XCTUnwrap(simulation.balls.last)
+            simulation.balls.append(Snowball(id: 103, position: CGPoint(x: 400, y: middle.position.y + middle.radius + radii[2] + 4), radius: radii[2]))
+            run(simulation, seconds: 1, surfaces: dockAndGround)
+            let snowman = try XCTUnwrap(simulation.snowmen.first, "\(radii)")
+            XCTAssertEqual(snowman.radius, radii[0], accuracy: 0.5, "\(radii)")
+            sizes.append(snowman.height)
+        }
+        XCTAssertEqual(sizes, sizes.sorted())
+        XCTAssertGreaterThan(sizes[2], sizes[0] * 5)
     }
 
     func testBallBreaksAfterALongFallButNotAShortOne() {

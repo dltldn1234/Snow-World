@@ -2,8 +2,6 @@ import CoreGraphics
 
 /// A ball rolled out of settled snow. It grows by picking up what it rolls over.
 struct Snowball {
-    static let maxRadius: CGFloat = 46
-
     let id: Int
     var position: CGPoint
     var radius: CGFloat
@@ -17,8 +15,9 @@ struct Snowball {
     var passing: String?
     var idleTime: CGFloat = 0
 
-    mutating func gain(area: CGFloat) {
-        radius = min(Self.maxRadius, ((radius * radius * .pi + area) / .pi).squareRoot())
+    /// No size of its own to stop at: only the screen it has to fit on.
+    mutating func gain(area: CGFloat, upTo limit: CGFloat) {
+        radius = min(max(radius, limit), ((radius * radius * .pi + area) / .pi).squareRoot())
     }
 }
 
