@@ -160,6 +160,32 @@ fn three_stacked_balls_become_a_snowman() {
 }
 
 #[test]
+fn a_snowman_is_as_big_as_the_balls_it_was_made_of() {
+    for radii in [[10.0, 8.0, 6.0], [30.0, 22.0, 16.0], [60.0, 50.0, 40.0]] {
+        let mut sim = calm();
+        let mut y = 60.0;
+        for (index, radius) in radii.into_iter().enumerate() {
+            sim.balls.push(Ball::new(900 + index as u32, pt(400.0, y + radius), radius));
+            y += radius * 2.0 + 2.0;
+        }
+        run(&mut sim, 3.0, &floor());
+        assert_eq!(sim.snowmen.len(), 1, "{radii:?}");
+        assert!((sim.snowmen[0].radius - radii[0]).abs() < 0.5, "{radii:?}");
+    }
+}
+
+#[test]
+fn a_ball_may_grow_up_to_what_the_screen_allows() {
+    let mut ball = Ball::new(1, pt(0.0, 0.0), 46.0);
+    ball.gain(1_000_000.0, 200.0);
+    assert_eq!(ball.radius, 200.0);
+    let mut big = Ball::new(2, pt(0.0, 0.0), 300.0);
+    big.gain(1000.0, 200.0);
+    assert_eq!(big.radius, 300.0);
+    assert_eq!(calm().biggest_ball(), 200.0);
+}
+
+#[test]
 fn balls_break_after_a_long_fall_only() {
     for (y, remaining) in [(390.0, 0), (120.0, 1)] {
         let mut sim = calm();

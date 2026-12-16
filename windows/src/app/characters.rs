@@ -4,6 +4,7 @@ use super::form::{self, Form};
 use image::{imageops::FilterType, Rgba, RgbaImage};
 use snow_core::{
     cutout,
+    share::{self, Shared},
     model::{CustomCharacter, Model},
     sim::voice::Tone,
 };
@@ -23,7 +24,7 @@ use windows::{
             Controls::{DRAWITEMSTRUCT, ODS_SELECTED},
             Shell::{
                 Common::COMDLG_FILTERSPEC, DragAcceptFiles, DragFinish, DragQueryFileW, FileOpenDialog,
-                IFileOpenDialog, SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+                IFileOpenDialog, IFileSaveDialog, FileSaveDialog, FOS_OVERWRITEPROMPT, SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
                 FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FO_DELETE, HDROP, SHFILEOPSTRUCTW,
                 SIGDN_FILESYSPATH,
             },
@@ -52,9 +53,10 @@ const TONE_LABEL: u16 = 22;
 const HEIGHT_LABEL: u16 = 23;
 const LINES_LABEL: u16 = 24;
 const LINES_HINT: u16 = 25;
+const EXPORT: u16 = 26;
 /// Everything about the selected character.
-const DETAILS: [u16; 12] = [
-    NAME, TONE, SHOWN, FLIPPED, HEIGHT, LINES, REMOVE, NAME_LABEL, TONE_LABEL, HEIGHT_LABEL, LINES_LABEL, LINES_HINT,
+const DETAILS: [u16; 13] = [
+    NAME, TONE, SHOWN, FLIPPED, HEIGHT, LINES, REMOVE, EXPORT, NAME_LABEL, TONE_LABEL, HEIGHT_LABEL, LINES_LABEL, LINES_HINT,
 ];
 
 const IMPORTED: u32 = WM_APP + 2;
@@ -86,7 +88,7 @@ pub fn show(model: Arc<Mutex<Model>>) {
         form.list(LIST, (16, 16, 190, 352));
         form.label(
             HINT,
-            "좋아하는 캐릭터를 데려오세요.\n\n이미지를 이 창으로 끌어다 놓거나 아래에서 추가하세요. 사진의 배경은 자동으로 지워요.",
+            "좋아하는 캐릭터를 데려오세요.\n\n이미지나 .snowcharacter 파일을 이 창으로 끌어다 놓거나 아래에서 추가하세요. 사진의 배경은 자동으로 지워요.",
             (224, 130, 300, 100),
         );
         form.label(NAME_LABEL, "이름", (224, 20, 40, 22));
@@ -104,6 +106,7 @@ pub fn show(model: Arc<Mutex<Model>>) {
         let hint = format!("한 줄에 하나씩, {limit}자까지 적어요. 적으면 이 대사만 말해요.");
         form.label(LINES_HINT, &hint, (224, 300, 300, 34));
         form.button(REMOVE, "이 캐릭터 삭제", (224, 338, 120, 30));
+        form.button(EXPORT, "파일로 내보내기…", (352, 338, 140, 30));
         form.label(STATUS, PRIVATE, (16, 392, 376, 34));
         form.button(ADD, "이미지 추가…", (404, 386, 120, 32));
         form.layout();
@@ -239,7 +242,10 @@ fn choose(window: HWND) -> Result<Vec<PathBuf>> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
         dialog.SetOptions(FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
-        let kinds = [COMDLG_FILTERSPEC { pszName: w!("이미지"), pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp") }];
+        let kinds = [COMDLG_FILTERSPEC {
+            pszName: w!("이미지, 캐릭터 파일"),
+            pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.snowcharacter"),
+        }];
         dialog.SetFileTypes(&kinds)?;
         dialog.Show(Some(window))?;
         let items = dialog.GetResults()?;
@@ -250,6 +256,49 @@ fn choose(window: HWND) -> Result<Vec<PathBuf>> {
             CoTaskMemFree(Some(name.0.cast()));
         }
         Ok(files)
+    }
+}
+
+/// Saves the selected character as one file to give away.
+fn export(window: HWND) {
+    let found = STATE.with_borrow(|state| {
+        let state = state.as_ref()?;
+        let id = state.ids.get(selected(window)?)?;
+        let model = state.model.lock().ok()?;
+        let character = model.characters.iter().find(|c| c.id == *id)?.clone();
+        let shared = Shared::new(&character, &model.picture_bytes(id)?);
+        Some((character.name, shared))
+    });
+    let Some((name, shared)) = found else { return };
+    let status = match save_where(window, &name) {
+        Ok(Some(path)) => match shared.write(&path) {
+            Ok(()) => PRIVATE.to_string(),
+            Err(error) => format!("캐릭터를 내보내지 못했어요: {error}"),
+        },
+        Ok(None) => PRIVATE.to_string(),
+        Err(error) => format!("캐릭터를 내보내지 못했어요: {error}"),
+    };
+    form::set_text(window, STATUS, &status);
+}
+
+fn save_where(window: HWND, name: &str) -> Result<Option<PathBuf>> {
+    unsafe {
+        let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)?;
+        dialog.SetOptions(FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM)?;
+        let kinds = [COMDLG_FILTERSPEC { pszName: w!("Snow World 캐릭터"), pszSpec: w!("*.snowcharacter") }];
+        dialog.SetFileTypes(&kinds)?;
+        dialog.SetDefaultExtension(w!("snowcharacter"))?;
+        let name = if name.is_empty() { "캐릭터" } else { name };
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        dialog.SetFileName(PCWSTR(name.as_ptr()))?;
+        // Cancelling is not a failure.
+        if dialog.Show(Some(window)).is_err() {
+            return Ok(None);
+        }
+        let item = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = PathBuf::from(std::ffi::OsString::from_wide(item.as_wide()));
+        CoTaskMemFree(Some(item.0.cast()));
+        Ok(Some(path))
     }
 }
 
@@ -279,18 +328,31 @@ fn import(files: Vec<PathBuf>) {
         std::thread::spawn(move || {
             let mut failed = vec![];
             for file in files {
-                let sharp = std::panic::catch_unwind(|| cutout::load(&file, cutout::LARGE_PIXELS).and_then(cutout::cutout))
-                    .ok()
-                    .flatten();
+                let is_shared = file.extension().is_some_and(|e| e.eq_ignore_ascii_case(share::EXTENSION));
+                // A shared character brings its name, tone and lines along with its picture.
+                let (shared, picture) = if is_shared {
+                    match Shared::read(&file) {
+                        Some((shared, png)) => (Some(shared), cutout::load_bytes(&png, cutout::LARGE_PIXELS)),
+                        None => (None, None),
+                    }
+                } else {
+                    (None, cutout::load(&file, cutout::LARGE_PIXELS))
+                };
+                let sharp = std::panic::catch_unwind(|| picture.and_then(cutout::cutout)).ok().flatten();
                 let is_added = sharp.is_some_and(|sharp| {
                     let picture = cutout::shrunk(&sharp, cutout::MAX_PIXELS);
-                    model.lock().is_ok_and(|mut m| m.add(picture, Some(&sharp)).is_ok())
+                    let Ok(mut model) = model.lock() else { return false };
+                    let Ok(id) = model.add(picture, Some(&sharp)) else { return false };
+                    if let Some(shared) = shared {
+                        let _ = model.change_character(&id, |c| shared.apply(c));
+                    }
+                    true
                 });
                 if !is_added {
                     failed.push(file.file_name().unwrap_or_default().to_string_lossy().into_owned());
                 }
             }
-            let text = if failed.is_empty() { None } else { Some(format!("불러오지 못한 이미지: {}", failed.join(", "))) };
+            let text = if failed.is_empty() { None } else { Some(format!("불러오지 못한 파일: {}", failed.join(", "))) };
             let report = Box::into_raw(Box::new(text));
             unsafe {
                 if PostMessageW(Some(HWND(handle as _)), IMPORTED, WPARAM(0), LPARAM(report as isize)).is_err() {
@@ -382,6 +444,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             NAME | LINES if event == EN_CHANGE => change(),
             TONE if event == CBN_SELCHANGE => change(),
             REMOVE => remove(),
+            EXPORT => export(window),
             ADD => import(choose(window).unwrap_or_default()),
             _ => {}
         },
