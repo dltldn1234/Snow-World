@@ -4,6 +4,7 @@ pub mod cutout;
 pub mod geometry;
 pub mod model;
 pub mod santa;
+pub mod share;
 pub mod sim;
 pub mod subject;
 pub mod surfaces;

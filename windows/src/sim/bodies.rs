@@ -27,8 +27,6 @@ pub struct Ball {
 }
 
 impl Ball {
-    pub const MAX_RADIUS: f64 = 46.0;
-
     pub fn new(id: u32, position: Point, radius: f64) -> Self {
         Ball {
             id,
@@ -43,9 +41,10 @@ impl Ball {
         }
     }
 
-    fn gain(&mut self, area: f64) {
+    /// No size of its own to stop at: only the screen it has to fit on.
+    pub(super) fn gain(&mut self, area: f64, limit: f64) {
         let pi = std::f64::consts::PI;
-        self.radius = ((self.radius * self.radius * pi + area) / pi).sqrt().min(Self::MAX_RADIUS);
+        self.radius = ((self.radius * self.radius * pi + area) / pi).sqrt().min(self.radius.max(limit));
     }
 }
 
@@ -469,10 +468,11 @@ impl Simulation {
             if picked > 0.0 {
                 pile.revision += 1;
                 let y = pile.surface.y;
-                if ball.radius < Ball::MAX_RADIUS {
-                    ball.gain(picked * 0.7);
+                let biggest = self.biggest_ball();
+                if ball.radius < biggest {
+                    ball.gain(picked * 0.7, biggest);
                 } else if picked > 12.0 {
-                    // Too big to grow: it ploughs the snow out of the way instead.
+                    // As big as the screen allows: it ploughs the snow out of the way instead.
                     let ahead = distance.signum();
                     let velocity = pt(ahead * self.value(60.0, 220.0), self.value(90.0, 240.0));
                     self.drop_clump(pt(ball.position.x + ahead * ball.radius * 0.7, y + 8.0), velocity, None, None);
@@ -480,6 +480,11 @@ impl Simulation {
             }
         }
         self.rest(ball, id);
+    }
+
+    /// A ball any bigger would no longer fit between the floor and the top of the screen.
+    pub fn biggest_ball(&self) -> f64 {
+        (self.width.min(self.height) / 2.0).max(10.0)
     }
 
     fn rest(&self, ball: &mut Ball, id: SurfaceId) {
@@ -582,7 +587,7 @@ impl Simulation {
             let bottom = find(middle.rests_on)?;
             let id = bottom.support?;
             let floor = self.piles.get(&id)?.floor(bottom.position.x);
-            let radius = bottom.radius.max(middle.radius).max(top.radius).clamp(18.0, 34.0);
+            let radius = bottom.radius.max(middle.radius).max(top.radius);
             Some(([top.id, middle.id, bottom.id], pt(bottom.position.x, floor), radius, id))
         });
         let Some((parts, position, radius, support)) = stack else { return };

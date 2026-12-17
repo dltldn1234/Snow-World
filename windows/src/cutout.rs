@@ -8,7 +8,16 @@ pub const MAX_PIXELS: u32 = 640;
 pub const LARGE_PIXELS: u32 = 1600;
 
 pub fn load(path: &Path, max_pixels: u32) -> Option<RgbaImage> {
-    let mut decoder = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    prepare(ImageReader::open(path).ok()?, max_pixels)
+}
+
+/// The same, for a picture that is already in memory.
+pub fn load_bytes(bytes: &[u8], max_pixels: u32) -> Option<RgbaImage> {
+    prepare(ImageReader::new(std::io::Cursor::new(bytes)), max_pixels)
+}
+
+fn prepare<R: std::io::BufRead + std::io::Seek>(reader: ImageReader<R>, max_pixels: u32) -> Option<RgbaImage> {
+    let mut decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
     let orientation = decoder.orientation().ok()?;
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(orientation);

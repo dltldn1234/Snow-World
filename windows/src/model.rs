@@ -169,6 +169,11 @@ impl Model {
             .collect()
     }
 
+    /// The sharpest picture there is of a character, as a PNG file's bytes.
+    pub fn picture_bytes(&self, id: &str) -> Option<Vec<u8>> {
+        fs::read(self.large_file(id)).or_else(|_| fs::read(self.file(id))).ok()
+    }
+
     fn file(&self, id: &str) -> PathBuf {
         self.folder.join("Characters").join(format!("{id}.png"))
     }
